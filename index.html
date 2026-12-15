@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- 守り: 台本はこの置き場の物だけ・通信は窓口（GAS）だけ・画像は data: だけ。データの字は textContent で入れる（app.js） -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>POS総合分析</title>
+<link rel="stylesheet" href="app.css?v=pos-web-2026-12-15a">
+</head>
+<body class="v-home">
+<!-- 1枚のページで画面を切り替える（?v= なし＝ホーム／item＝単品分析／guide＝利用ガイド）。切り替えは app.js の「画面の切り替え」。
+     上の帯（固定）: 左＝ひとつ前に戻る・TOP・利用ガイドに戻る（ガイドから来たときだけ）／名前と、いまの画面／探す欄（単品分析だけ）／右＝人・ログアウト・利用ガイド。
+     帯には色の絵文字を置かない（いつも見える帯の絵文字は、遅い PC で開くのを重くする） -->
+<header id="hdr">
+  <div class="nav">
+    <button type="button" id="navBack" class="nav-btn" title="ひとつ前の画面に戻る"><span class="lg">← ひとつ前に戻る</span><span class="sm">← 戻る</span></button>
+    <button type="button" id="navTop" class="nav-btn" title="いちばん上へ">↑ TOP</button>
+    <button type="button" id="navGuideBack" class="nav-btn nav-guide-back" hidden title="利用ガイドの、読んでいた所に戻る"><span class="lg">← 利用ガイドに戻る</span><span class="sm">← ガイド</span></button>
+  </div>
+  <h1><span class="app-name">POS総合分析</span><span id="crumb" class="crumb"></span></h1>
+  <span id="dataFreshPill" class="fresh-pill">データ更新：—</span>
+  <div class="tbl-search" id="tblSearchBox" role="search" hidden>
+    <span class="ts-ico" aria-hidden="true">🔍</span>
+    <input id="tblSearch" type="search" maxlength="60" placeholder="名称を検索（ひらがな・ローマ字・読みでも）" autocomplete="off" aria-label="一覧の名称を検索">
+    <span id="tblSearchCount" class="ts-count" aria-live="polite"></span>
+    <button type="button" id="tblSearchPrev" class="ts-nav" title="前の一致へ" aria-label="前の一致へ">▲</button>
+    <button type="button" id="tblSearchNext" class="ts-nav" title="次の一致へ" aria-label="次の一致へ">▼</button>
+    <button type="button" id="tblSearchClear" class="ts-nav" title="クリア" aria-label="探す字を消す">×</button>
+  </div>
+  <div class="right">
+    <span id="who" class="who" hidden></span>
+    <button type="button" id="logoutBtn" class="nav-btn" hidden title="この端末の札と、この端末に控えた数を消します">ログアウト</button>
+    <a id="guideLink" class="guide-link" href="?v=guide" title="POS総合分析利用ガイド">？ 利用ガイド</a>
+  </div>
+</header>
+
+<!-- 新しい版のお知らせ（開いている間に新しい版が出たとき・自動で読み直せないとき） -->
+<div id="verBand" class="ver-band" hidden>
+  <span id="verText">新しい版があります</span>
+  <button type="button" id="verReload" class="btn btn-primary">読み直す</button>
+</div>
+
+<!-- ログインの幕（はじめ・期限切れ・通信の失敗） -->
+<section id="gate" class="gate" aria-live="polite">
+  <div class="gate-card">
+    <h2>POS総合分析</h2>
+    <p id="gateMsg" class="gate-msg">読み込み中…</p>
+    <div class="gate-act">
+      <span id="gateSpin" class="spin" hidden></span>
+      <button type="button" id="gateLogin" class="btn btn-primary" hidden>Google でログイン</button>
+      <button type="button" id="gateRetry" class="btn btn-primary" hidden>もう一度</button>
+    </div>
+  </div>
+</section>
+
+<!-- ホーム（入口）。数は読まない。開いたら、単品分析で使う表を裏で先に読む（app.js startInit） -->
+<div class="container view" id="homeView" hidden>
+  <div class="layout narrow">
+    <aside class="side">
+      <nav class="side-nav card tree" id="homeTree" aria-label="画面の地図"></nav>
+    </aside>
+    <main class="main">
+      <h2 class="view-title">ホーム</h2>
+      <div class="home-grid">
+        <section class="card home-card main-card" aria-labelledby="hcItem">
+          <h3 id="hcItem">単品分析</h3>
+          <p>店・部門・期間ごとの、ロス率・値引率・廃棄率と ABC。</p>
+          <a class="btn btn-primary home-go" href="?v=item" data-view="item">単品分析を開く ›</a>
+          <p class="home-state" id="homeItemState"><span class="spin" id="homeItemSpin"></span><span id="homeItemText">表を先に読んでいます…</span></p>
+          <p class="home-fresh" id="homeFresh"></p>
+        </section>
+        <section class="card home-card" aria-labelledby="hcGuide">
+          <h3 id="hcGuide">利用ガイド</h3>
+          <p>画面の地図と使い方。ガイドの札から、画面のその場所へ飛べます。</p>
+          <a class="btn btn-ghost home-go" href="?v=guide" data-view="guide">利用ガイドを開く ›</a>
+        </section>
+        <section class="card home-card lan-card" aria-labelledby="hcLan">
+          <h3 id="hcLan">時間帯動向・店えらび</h3>
+          <p>段2 で移します。それまでは社内 LAN の画面で開きます（社内 LAN の中だけ）。</p>
+          <ul class="lan-list"><li>時間帯動向（全体・店舗別）</li><li>店えらび</li></ul>
+          <a class="btn btn-ghost home-go" id="lanLink" hidden target="_blank" rel="noopener noreferrer">社内 LAN のホームを開く ↗</a>
+          <p class="home-note" id="lanNone">社内 LAN のホームから開いてください。</p>
+        </section>
+      </div>
+      <div class="home-who" id="homeWho" hidden><span id="homeWhoText"></span><button type="button" id="homeLogout" class="nav-btn">ログアウト</button></div>
+    </main>
+  </div>
+</div>
+
+<!-- 利用ガイド（入れ物だけ）。本文はログインした人にだけ窓口（action "guide"）から受け取り、決まった札と属性だけ残して入れる -->
+<div class="container view" id="guideView" hidden>
+  <div class="layout narrow">
+    <aside class="side">
+      <nav class="side-nav card tree" id="guideTree" aria-label="画面の地図と利用ガイドの目次"></nav>
+    </aside>
+    <main class="main">
+      <h2 class="view-title">POS総合分析利用ガイド</h2>
+      <p class="guide-wait" id="guideWait"><span class="spin"></span>利用ガイドを読み込んでいます…</p>
+      <p class="guide-err" id="guideErr" hidden><span id="guideErrText"></span> <button type="button" id="guideRetry" class="btn btn-primary">もう一度</button></p>
+      <div class="guide-body" id="guideBody"></div>
+    </main>
+  </div>
+</div>
+
+<div class="container view" id="app" hidden>
+
+  <!-- 2026-10-29 NAME_SPLIT_TABLE_V1: 「商品名が店によって違う商品」の一覧を、左の狭い列ではなく画面の幅いっぱいに出す（PO 10/29）。
+       開くのは左のお知らせの「一覧を見る」から。画面を覆わない（下の分析画面を押し下げるだけ）・× で閉じる。 -->
+  <section class="card" id="nameSplitPanel" style="display:none"></section>
+
+  <div class="layout">
+  <aside class="side">
+
+  <!-- 画面の地図（ホーム／単品分析／利用ガイド）と、この画面の中の目次（いま見ている所に色の面）。app.js buildTree が作る -->
+  <nav class="side-nav card tree" id="sideNav" aria-label="画面の地図とこの画面の中"></nav>
+
+  <section class="card" id="secCond">
+    <h2>🎛 抽出条件</h2>
+    <div class="fgroup">
+      <div class="fglabel">📍 範囲・期間</div>
+      <div class="filter-stack">
+        <div><label for="scope">集計範囲（エリア／店舗）</label><select id="scope"></select></div>
+        <div style="position:relative">
+          <label for="periodBtn">期間（クリック→カレンダー）</label>
+          <button type="button" id="periodBtn" class="period-btn">— 〜 —</button>
+          <input type="hidden" id="dateFrom"><input type="hidden" id="dateTo">
+          <div id="calPop" class="cal-pop" style="display:none">
+            <div class="cal-head"><button type="button" id="calPrev">◀</button><span id="calTitle"></span><button type="button" id="calNext">▶</button></div>
+            <div id="calNote" class="cal-note" style="display:none"></div>
+            <div class="cal-grid" id="calGrid"></div>
+            <div class="cal-foot"><span id="calSel" style="color:var(--muted)"></span>
+              <span><button type="button" id="calClear" class="btn btn-ghost" style="padding:.25rem .6rem;font-size:.82rem">クリア</button>
+              <button type="button" id="calApply" class="btn btn-primary" style="padding:.25rem .7rem;font-size:.82rem">確定</button></span></div>
+            <div style="font-size:.72rem;color:var(--muted);margin-top:.3rem">ドラッグで範囲選択／Shift＋クリックで範囲拡張</div>
+          </div>
+        </div>
+        <div><label>集計</label><span class="seg" id="aggSeg">
+          <button data-agg="avg" class="on">1日平均</button>
+          <button data-agg="total">期間合計</button>
+        </span></div>
+      </div>
+    </div>
+    <div class="fgroup">
+      <div class="fglabel">🔎 絞り込み（部門 ▸ カテゴリ ▸ クラス）</div>
+      <div class="filter-stack">
+        <div><label for="fDept">① 部門</label><select id="fDept"><option value="">（指定なし）</option></select></div>
+        <div><label for="fCat">② カテゴリ</label><select id="fCat" disabled><option value="">（部門を先に）</option></select></div>
+        <div><label for="fClass">③ クラス</label><select id="fClass" disabled><option value="">（カテゴリを先に）</option></select></div>
+      </div>
+    </div>
+    <div class="fgroup" style="border-bottom:none;margin-bottom:0">
+      <div class="fglabel">📊 見るレベル と 実行</div>
+      <div class="toolbar">
+        <div class="lvl-field"><label for="level">見るレベル（絞り込みより1つ下〜）</label><select id="level"></select></div>
+        <button class="btn btn-primary" id="runBtn">▶ 分析を実行</button>
+        <button class="btn btn-ghost" id="resetBtn">リセット</button>
+      </div>
+      <div class="abc-mode-row">
+        <span class="abc-mode-lbl">ABC表示</span>
+        <span class="seg" id="abcModeSeg">
+          <button data-abc="normal" class="on">通常ABC</button>
+          <button data-abc="byclass">グループ別ABC</button>
+        </span>
+        <span id="abcGroupWrap" style="display:none">
+          <label for="abcGroupBy" style="margin-left:.6rem">まとめる単位</label>
+          <select id="abcGroupBy"></select>
+        </span>
+        <span class="abc-mode-hint">※グループ別＝選んだ段ごとにまとめて順位付け＋小計を表示</span>
+      </div>
+      <!-- 押したボタンのすぐ下に、動いている印と「読み込み中…」の字（フリーズに見せない） -->
+      <div class="status-bar" id="statusBar"><span id="runSpin" class="spin" hidden></span><span id="status">準備中…</span></div>
+      <!-- 2026-08-18: 旧形式データを含む期間の警告（受入条件E-④）。
+           改修前に生成された月のCSVは商品名を持たないため、同一コードの別商品が
+           1行に合算されたままになる。名前だけの問題ではなく数値が混ざるので、
+           無表示だと「正しく見えてしまう」＝必ず出す。 -->
+      <div id="legacyNote" class="note note-y" style="display:none"></div>
+      <!-- 2026-08-27: 廃棄データを手動補正した日を含む期間の告知（PO指示）。
+           元データの入力ミスを補正した事実を伏せると「いつの間にか値が変わっている」
+           状態になるため、該当日を含む期間を見たら必ず出す。 -->
+      <div id="wasteOverrideNote" class="note note-b" style="display:none"></div>
+      <!-- 2026-10-14 WASTE_NO_POS_V1: 売上のデータが届いていない店×日の廃棄を、合計と率に入れていないことのお知らせ（PO 2026-10-14）。
+           選んでいる期間と集計範囲に入っているときだけ出す。× で閉じる。画面を覆う表示やダイアログは使わない（分析画面を止めない）。 -->
+      <div id="wasteExclNote" class="note note-b" style="display:none"></div>
+      <!-- 2026-10-07 DATA_GAP_NOTICE_V1: 届いたデータの行が欠けている店×日のお知らせ（PO 案A）。
+           選んでいる期間と集計範囲に入っているときだけ出す。× で閉じる。画面を覆う表示やダイアログは使わない（分析画面を止めない）。 -->
+      <div id="dataGapNote" class="note note-y" style="display:none"></div>
+      <!-- 2026-09-14 NAME_SPLIT_NOTICE_V1: 商品名が店によって違う商品のお知らせ（PO 決定4）。
+           1行だけ・× で閉じる。画面を覆う表示やダイアログは使わない（分析画面を止めない）。 -->
+      <div id="nameSplitNote" class="note note-y" style="display:none"></div>
+      <!-- 2026-09-14 BLANK_NAME_NOTICE_V1: 商品名が届いていない商品のお知らせ（PO 決定）。
+           1行だけ・× で閉じる。画面を覆う表示やダイアログは使わない（分析画面を止めない）。 -->
+      <div id="blankNameNote" class="note note-y" style="display:none"></div>
+      <div class="progress-bar" id="prog" style="display:none"><div class="fill" id="progFill" style="width:0%"></div></div>
+      <p style="font-size:.74rem;color:var(--muted);margin-top:.4rem">※集計範囲と、店舗・部門ごとの中分類・小分類・クラスは、このPCに記憶します（次に開いたときも残ります）。期間とそのほかの選択は、この画面を閉じるまで記憶します。読んだ数はこの端末に控え、2回目からは速く開きます（ログアウトで消えます）。</p>
+    </div>
+  </section>
+
+  <details class="cfg" id="secThr" open>
+    <summary>⚙ 閾値設定（色分け／ABC区分。このPC内に 部門/中分類/小分類/クラス別で保持）</summary>
+    <div class="cfg-body">
+      <div class="cfg-row" id="thrModeRow">
+        <b>編集対象 →</b> <span id="thrEditLabel" style="color:var(--brand);font-weight:600">自分の設定を編集中</span>
+        <span style="color:var(--muted);font-size:.78rem">（通常はそのまま「自分の設定」を編集。このPCに保持）</span>
+        <button type="button" id="thrAdminBtn" class="btn btn-ghost" style="padding:.25rem .7rem;font-size:.82rem">🔧 管理者デフォルト設定…</button>
+      </div>
+      <div id="adminBanner" style="display:none;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:8px;padding:.45rem .7rem;font-size:.84rem;font-weight:600;margin:.1rem 0 .4rem">
+        ⚠ 管理者デフォルト編集中：ここで保存した値が、このPCの全ユーザーの既定になります。
+        <button type="button" id="thrAdminExit" class="btn btn-ghost" style="padding:.15rem .6rem;font-size:.8rem;margin-left:.5rem">編集を終了</button>
+      </div>
+      <div class="cfg-row">
+        <b>ABC区分（売上累積構成比）</b>
+        A ＝ 累積 <input type="number" id="abcA" value="80" min="1" max="99">% 以下 ／
+        B ＝ <input type="number" id="abcB" value="95" min="1" max="100">% 以下 ／ 残り C ／ 売上0＝D
+      </div>
+      <div class="cfg-row">
+        <b>ロス率・値引率の色</b>
+        🟦低め ＜ <input type="number" id="thrBlue" value="5" step="0.5">% ≦ ⬜正常 ＜
+        <input type="number" id="thrYellow" value="15" step="0.5">% ≦ 🟨注意 ＜
+        <input type="number" id="thrRed" value="20" step="0.5">% ≦ 🟥高め
+      </div>
+      <div class="cfg-row">
+        <b>廃棄率の色</b>
+        🟦 ＜ <input type="number" id="wThrBlue" value="0" step="0.1">% ≦ ⬜ ＜
+        <input type="number" id="wThrYellow" value="1" step="0.1">% ≦ 🟨 ＜
+        <input type="number" id="wThrRed" value="2" step="0.1">% ≦ 🟥
+      </div>
+      <div class="cfg-row" id="thrSaveRow">
+        <b>保存先 →</b> <span id="thrTargetLabel" style="color:var(--brand);font-weight:600">全体の既定</span>
+        上の閾値を <button type="button" id="thrSaveBtn" class="btn btn-primary" style="padding:.25rem .7rem;font-size:.82rem">この保存先に保存</button>
+        <button type="button" id="thrClearBtn" class="btn btn-ghost" style="padding:.25rem .6rem;font-size:.82rem">個別保存を全消去</button>
+        <span style="color:var(--muted);font-size:.78rem">（部門/中分類/小分類/クラスを1つに絞り込むと、その単位に保存。未絞り込み＝全体の既定。クラス▸小分類▸中分類▸部門▸既定 の順で適用）</span>
+      </div>
+      <div class="cfg-row" id="thrList" style="font-size:.8rem"></div>
+    </div>
+  </details>
+
+  </aside>
+  <main class="main">
+
+  <section class="card" id="rankCard" style="display:none">
+    <div class="rank-head">
+      <h2 id="rankTitle">📋 一覧</h2>
+      <div class="rank-tools">
+        <span class="click-hint">💡 曜日の数量セルをクリック→曜日指標</span>
+        <button type="button" id="exportXlsBtn" class="btn btn-ghost rank-btn">📥 Excel出力</button>
+        <button type="button" id="printBtn" class="btn btn-ghost rank-btn">🖨 印刷</button>
+      </div>
+    </div>
+    <div id="totalBanner" class="total-banner" style="display:none"></div>
+    <div id="clsRuleNote" class="cls-rule-note" style="display:none"></div>
+    <div id="emptyState" class="empty-state" style="display:none"></div>
+    <div class="tbl-wrap"><table id="tbl" class="rank-tbl"><thead></thead><tbody></tbody></table></div>
+    <div class="legend">
+      <span><span class="sw" style="background:var(--hl-blue)"></span>低め＝チャンスロス懸念</span>
+      <span><span class="sw" style="background:#fff"></span>正常</span>
+      <span><span class="sw" style="background:var(--hl-yellow)"></span>上昇注意</span>
+      <span><span class="sw" style="background:var(--hl-red)"></span>高め＝販売方法見直し/入替検討</span>
+      <span><span class="sw" style="background:#fca5a5"></span><span class="emg-badge" style="margin-right:.3rem">🚨販促方法要検討</span>ロス率/値引率30%超＝緊急</span>
+      <span>｜区分 <span class="abc-A">A</span><span class="abc-B">B</span><span class="abc-C">C</span><span class="abc-D">D</span></span>
+      <span><span class="nr-tag">対象外</span>＝ABC の判定と色から外す分類（合計には含む）</span>
+    </div>
+  </section>
+
+  </main>
+  </div>
+</div>
+
+<div id="wdOverlay" class="wd-overlay" style="display:none"></div>
+<div id="abcPop" class="abc-pop" style="display:none"></div>
+<!-- 表の見出しの写し（ページを送って本物の見出しが上の帯に隠れたときだけ出す。押せない・読み上げない） -->
+<div id="stickyClones" aria-hidden="true"></div>
+
+<footer class="credit">生成物の作成にAIを利用しています。<span id="buildText"></span></footer>
+
+<script src="config.js?v=pos-web-2026-12-15a"></script>
+<script src="boot.js?v=pos-web-2026-12-15a"></script>
+<script src="auth.js?v=pos-web-2026-12-15a"></script>
+<script src="store_order.js?v=pos-web-2026-12-15a"></script>
+<script src="pos_lib.js?v=pos-web-2026-12-15a"></script>
+<script src="class_hier.js?v=pos-web-2026-12-15a"></script>
+<script src="pos_reader.js?v=pos-web-2026-12-15a"></script>
+<!-- 探す欄の共通の部品の写し（正＝_共通\探す欄・make_copies.py --only pos_dev が書く・手で直さない）。使う台本より先に読む -->
+<script src="search-norm.js?v=pos-web-2026-12-15a"></script>
+<script src="search-words.js?v=pos-web-2026-12-15a"></script>
+<script src="app.js?v=pos-web-2026-12-15a"></script>
+</body>
+</html>
