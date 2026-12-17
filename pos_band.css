@@ -101,3 +101,5 @@ html[data-pb-page="manual"] aside.toc { top: calc(var(--pb-h) + 1.4rem) !importa
   .pb-wk-printbox table.wdr .avg-col { border-left: 2px solid #94a3b8; font-weight: 700; background: #f1f5f9; }
   .pb-wk-printbox .pb-wk-foot { font-size: 8pt; color: #6b7280; margin: 6pt 0 0; text-align: right; }
 }
+/* 1217d: ホームの利用ガイドのカードの一行は、ログインのあとに窓口から入る。入るまで2行分の高さを空けておく（入ったときにカードが伸びて下が動かない） */
+#pbGuideCard:empty { min-height: 3.2em; }
