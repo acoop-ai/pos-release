@@ -6,15 +6,15 @@
 <!-- 1217a: ここから足した物（8080 の元には無い） -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-RASDwO1NQp0vcLvjOvNJfrWWHykgJbbvFcw8RpRoXCE='; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="stylesheet" href="mitsubachi.css?v=0.4.1">
-<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-17c">
-<script src="config.js?v=pos-web-2026-12-17c"></script>
-<script src="boot.js?v=pos-web-2026-12-17c"></script>
-<script src="auth.js?v=pos-web-2026-12-17c"></script>
-<script src="pos_reader.js?v=pos-web-2026-12-17c"></script>
-<script src="pos_shim.js?v=pos-web-2026-12-17c"></script>
-<script src="store_order.js?v=pos-web-2026-12-17c"></script>
+<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-17d">
+<script src="config.js?v=pos-web-2026-12-17d"></script>
+<script src="boot.js?v=pos-web-2026-12-17d"></script>
+<script src="auth.js?v=pos-web-2026-12-17d"></script>
+<script src="pos_reader.js?v=pos-web-2026-12-17d"></script>
+<script src="pos_shim.js?v=pos-web-2026-12-17d"></script>
+<script src="store_order.js?v=pos-web-2026-12-17d"></script>
 <script src="mitsubachi.js?v=0.4.1"></script>
-<script src="pos_band.js?v=pos-web-2026-12-17c"></script>
+<script src="pos_band.js?v=pos-web-2026-12-17d"></script>
 <!-- 1217a: ここまで -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>POS総合分析利用ガイド</title>
@@ -273,21 +273,6 @@
       <aside class="toc">
         <div class="toc-head">📑 目次</div>
         <nav>
-          <div class="group-title">はじめに</div>
-          <a href="#overview"><span class="num">1</span>システムの概要</a>
-          <a href="#login"><span class="num">2</span>ログイン・ログアウト</a>
-          <a href="#modes"><span class="num">3</span>分析モードの早見表</a>
-          <a href="#flow"><span class="num">4</span>起動から分析画面まで</a>
-
-          <div class="group-title">モード別ガイド</div>
-          <a href="#guide-timeband"><span class="num">5</span>時間帯動向モード（全体／店舗別）</a>
-          <a href="#guide-abc"><span class="num">6</span>単品分析モード（単品ABC・ロス率分析）</a>
-          <a href="#guide-trend" style="display:none"><span class="num">7</span>時系列対比モード</a><!-- TREND_BETA_HIDE_V1（2026-11-05 PO） -->
-          <a href="#guide-weekday" style="display:none"><span class="num">8</span>曜日指数動向モード</a><!-- WEEKDAY_HIDE_V1（2026-10-28 PO） -->
-
-          <div class="group-title">困ったときは</div>
-          <a href="#data"><span class="num">9</span>データ更新について</a>
-          <a href="#faq"><span class="num">10</span>よくある質問（FAQ）</a>
         </nav>
       </aside>
 
@@ -334,7 +319,7 @@
       update();
     });
   </script>
-  <script src="idle_detector.js?v=pos-web-2026-12-17c" defer></script>
+  <script src="idle_detector.js?v=pos-web-2026-12-17d" defer></script>
 </body>
 
 </html>

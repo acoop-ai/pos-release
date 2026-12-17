@@ -491,6 +491,7 @@
     gateWaitEnd();
     if (ui.layer) layerShow(false);
     if (window.PosReader) window.PosReader.clear();   // この端末に前に控えた数も目次も消す（窓口が答えない人の手元に残さない）
+    guideForget();                                    // 利用ガイドの控えも
   }
   var authUI = {
     gate: gate,
@@ -517,19 +518,23 @@
     if (window.PosShim) window.PosShim.ready();
     if (PAGE === 'manual.html') loadGuide();
     // 目次を先に手元へ（ログインの返事に入っていた物はここで控える＝次の画面で窓口を待たない）。ホームは数を読まないので、裏で
-    else if (HOME && window.PosReader) setTimeout(function () {
-      window.PosReader.index(false).then(function () {
-        // 店えらびが最初に読む小さな2つ（店の表・月の一覧）も手元の控えへ（次の画面で窓口を待たない）
-        var names = [];
-        ['store_master_latest.csv', 'manifest.json'].forEach(function (p) { var m = window.PosReader.mirror(p); if (m) names = names.concat(m.names); });
-        if (names.length) return window.PosReader.fetchBytes(names, { keep: false });
-      }).catch(function (e) { if (e && e.dev) devClosed(); /* ほかは数を読む画面で取り直す */ });
-    }, 0);
+    else if (HOME && window.PosReader) {
+      var gc = guideCache(); if (gc) guideCard(gc.card);   // 利用ガイドのカードの一行（控えがあればすぐ・無ければ下の取り寄せのあと）
+      setTimeout(function () {
+        prefetchGuide();   // 利用ガイドも先に手元へ（目次の取り寄せと並べて・ガイドを開くときに窓口を待たない・カードの一行もここから）
+        window.PosReader.index(false).then(function () {
+          // 店えらびが最初に読む小さな2つ（店の表・月の一覧）も手元の控えへ（次の画面で窓口を待たない）
+          var names = [];
+          ['store_master_latest.csv', 'manifest.json'].forEach(function (p) { var m = window.PosReader.mirror(p); if (m) names = names.concat(m.names); });
+          if (names.length) return window.PosReader.fetchBytes(names, { keep: false });
+        }).catch(function (e) { if (e && e.dev) devClosed(); /* ほかは数を読む画面で取り直す */ });
+      }, 0);
+    }
   }
 
   // ── 利用ガイドの本文（窓口の Guide.html・ログインした人だけ）。決まった札と属性だけを残して入れる ──
   var G_TAGS = /^(?:SECTION|DIV|H2|H3|H4|P|UL|OL|LI|TABLE|THEAD|TBODY|TR|TH|TD|STRONG|EM|B|I|BR|SPAN|SMALL|CODE|A|HR|DL|DT|DD|BLOCKQUOTE|KBD|FOOTER|SUP|SUB|MARK|CAPTION)$/;
-  var G_ATTR = /^(?:class|id|colspan|rowspan|title|style|href)$/;
+  var G_ATTR = /^(?:class|id|colspan|rowspan|title|style|href|data-toc-group)$/;   // data-toc-group: 目次の組の名前（字だけ・textContent で入れる）
   var G_HREF = /^(?:#[A-Za-z0-9_-]{1,60}|(?:index|store_picker|item_abc_ui|timeband_ui_v9_35|manual)\.html(?:#[A-Za-z0-9_-]{1,60})?)$/;
   function cleanGuide(htmlStr) {
     var doc = new DOMParser().parseFromString('<div id="r">' + String(htmlStr || '') + '</div>', 'text/html');
@@ -553,20 +558,89 @@
     while (root.firstChild) frag.appendChild(document.importNode(root.firstChild, true)), root.removeChild(root.firstChild);
     return frag;
   }
+  // 利用ガイドの控え（このタブの間・同じログインの間だけ。ログアウト・開発中で消す）。ホームで先に取り寄せ、開くときは窓口を待たない
+  var GUIDE_KEY = 'pos_guide_v1', guideP = null;
+  function guideCache() {
+    var s = window.PosAuth && window.PosAuth.session();
+    if (!s) return null;
+    try {
+      var o = JSON.parse(sessionStorage.getItem(GUIDE_KEY) || 'null');
+      if (o && o.email === s.email && o.exp === s.exp && o.front === BUILD && typeof o.html === 'string') return o;
+    } catch (e) { /* 読めなければ窓口へ */ }
+    return null;
+  }
+  function guideKeep(r) {
+    var s = window.PosAuth && window.PosAuth.session();
+    if (!s) return;
+    try { sessionStorage.setItem(GUIDE_KEY, JSON.stringify({ email: s.email, exp: s.exp, front: BUILD, html: r.html, card: typeof r.card === 'string' ? r.card : '' })); } catch (e) { /* 控えられなくても、開くたびに取り寄せる */ }
+  }
+  function guideForget() { try { sessionStorage.removeItem(GUIDE_KEY); } catch (e) { /* 無ければよい */ } }
+  /** 利用ガイドを取り寄せる（控えがあればそれ・同時に頼まれても窓口へは1回） */
+  function guideGet(fresh) {
+    var c = fresh ? null : guideCache();
+    if (c) return Promise.resolve(c);
+    if (guideP) return guideP;
+    guideP = window.PosAuth.call('guide', null, { giveUp: window.PosAuth.GIVEUP_MS }).then(function (r) {
+      guideP = null;
+      if (r && r.ok && typeof r.html === 'string') guideKeep(r);
+      return r;
+    }, function (e) { guideP = null; throw e; });
+    return guideP;
+  }
+  function guideCard(text) { var el = $('pbGuideCard'); if (el && typeof text === 'string') el.textContent = text; }
+  /** ホームで、ログインのあと裏で利用ガイドを手元へ（失敗しても何も出さない＝開くときに取り直す） */
+  function prefetchGuide() {
+    if (!window.PosAuth || !window.PosAuth.session()) return;
+    guideGet().then(function (r) {
+      if (r && r.dev) { devClosed(); return; }
+      if (r && r.ok) guideCard(r.card);
+    }, function () { /* 開くときに取り直す */ });
+  }
   function loadGuide() {
     var host = $('pbGuideBody');
     if (!host || !window.PosAuth) return;
+    var c = guideCache();
+    if (c) {
+      showGuide(host, c);   // ホームで先に取り寄せた控え（待ちなし）
+      guideGet(true).then(function (r) {   // 裏で窓口に聞き直す（ログインが切れた・開発中に戻した人には、控えの本文も消して幕）
+        if (r && (r.auth || r.dev)) { guideForget(); host.replaceChildren(); buildToc(host); if (r.auth) gate(r.error, true, null); else devClosed(); }
+      }, function () { /* つながらないときは、開いた控えのまま */ });
+      return;
+    }
     var w = window.Mitsubachi ? window.Mitsubachi.wait(host, { text: '利用ガイドを取り寄せています', place: 'center', delay: 300 }) : { end: function () {} };   // 本文の場所の真ん中（目次は覆わない）
-    window.PosAuth.call('guide', null, { giveUp: window.PosAuth.GIVEUP_MS }).then(function (r) {
+    guideGet().then(function (r) {
       w.end();
       if (r && r.auth) { gate(r.error, true, null); return; }
       if (r && r.dev) { devClosed(); return; }
       if (!r || !r.ok || typeof r.html !== 'string') { fail({ pos: true, message: (r && r.error) || '利用ガイドを読めませんでした。' }, loadGuide, function () {}); return; }
-      host.replaceChildren(cleanGuide(r.html));
-      if (typeof window.__pbGuideSpy === 'function') window.__pbGuideSpy();
-      var id = (location.hash || '').slice(1), el = /^[A-Za-z0-9_-]{1,60}$/.test(id) ? document.getElementById(id) : null;
-      if (el) el.scrollIntoView({ behavior: 'instant' });
+      showGuide(host, r);
     }, function (e) { w.end(); fail(e, loadGuide, function () {}); });
+  }
+  function showGuide(host, r) {
+    host.replaceChildren(cleanGuide(r.html));
+    buildToc(host);
+    if (typeof window.__pbGuideSpy === 'function') window.__pbGuideSpy();
+    var id = (location.hash || '').slice(1), el = /^[A-Za-z0-9_-]{1,60}$/.test(id) ? document.getElementById(id) : null;
+    if (el) el.scrollIntoView({ behavior: 'instant' });
+  }
+  /** 左の目次は、届いた本文の節（section[id] の h2）から作る。組の名前は節の data-toc-group（目次の字も公開の画面に置かない・2026-12-17 PO） */
+  function buildToc(host) {
+    var nav = document.querySelector('aside.toc nav');
+    if (!nav) return;
+    var kids = [];
+    Array.prototype.forEach.call(host.querySelectorAll('section[id]'), function (sec) {
+      var h = sec.querySelector('h2');
+      if (!h || !/^[A-Za-z0-9_-]{1,60}$/.test(sec.id)) return;
+      var g = sec.getAttribute('data-toc-group');
+      if (g) kids.push(E('div', 'group-title', g));
+      var c = h.cloneNode(true);
+      Array.prototype.forEach.call(c.querySelectorAll('.badge'), function (b) { b.remove(); });   // 「利用可能」などの札は目次に出さない
+      var t = c.textContent.replace(/\s+/g, ' ').trim(), m = /^(\d+)\.\s*(.*)$/.exec(t);
+      var a = E('a'); a.href = '#' + sec.id;
+      if (m) { a.appendChild(E('span', 'num', m[1])); a.appendChild(document.createTextNode(m[2])); } else a.textContent = t;
+      kids.push(a);
+    });
+    nav.replaceChildren.apply(nav, kids);
   }
 
   // ── 新しい版の確かめ（ver.js を毎回ちがうアドレスで読む・開いた直後で何も触っていなければ1回だけ読み直す）──

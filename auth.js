@@ -101,18 +101,19 @@
   }
   /** ログインの返事に入っていた目次を1回だけ渡す（無ければ null＝読み手が窓口に頼む） */
   function takeIndex() { var x = primedIndex; primedIndex = null; return x; }
+  function forgetGuide() { try { sessionStorage.removeItem('pos_guide_v1'); } catch (e) { /* 無ければよい */ } }   // 利用ガイドの控え（pos_band.js）
   /** 窓口を呼ぶ（札を添える）。札が通らないときは札を捨てる（呼んだ側がログインの幕を出す） */
   function call(action, extra, opt) {
     var s = session();
     if (!s) return Promise.resolve({ ok: false, auth: true, error: 'ログインの期限が切れました。もう一度ログインしてください。' });
     return post(Object.assign({ action: action, session: s.s }, extra || {}), opt && opt.giveUp).then(function (r) {
-      if (r && r.auth) { mem = null; store.del(SESSION_KEY); }
+      if (r && r.auth) { mem = null; store.del(SESSION_KEY); forgetGuide(); }
       return r;
     });
   }
   /** この端末の札と、この端末に控えた数を捨てる（Google の許可は取り消さない＝ほかのアプリ・端末を落とさない） */
   function logout() {
-    mem = null; store.del(SESSION_KEY);
+    mem = null; store.del(SESSION_KEY); forgetGuide();
     var done = function () { location.replace('index.html'); };   // ホームへ（全店の画面を開き直して数を取り寄せ直さない）
     if (window.PosReader) window.PosReader.clear().then(done, done); else done();
   }
