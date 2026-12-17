@@ -3,19 +3,19 @@
 <head>
 <meta charset="UTF-8">
 <!-- 1217a: ここから足した物（8080 の元には無い） -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-3VcZ4He0i0AOVLtYpV2lwwn8OS1GgMYAERsF5wg0jv0=' 'sha256-yCncYIF834gOOw+g0dzZmqNLgx/R2D3IB5sMTTtpJPo='; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-3VcZ4He0i0AOVLtYpV2lwwn8OS1GgMYAERsF5wg0jv0=' 'sha256-pNJFCW8KqbqsHs5XSZy2XW+OAv7Pm5tTS+9/I2lOYDI='; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="stylesheet" href="mitsubachi.css?v=0.4.1">
-<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-17b">
-<script src="config.js?v=pos-web-2026-12-17b"></script>
-<script src="boot.js?v=pos-web-2026-12-17b"></script>
-<script src="auth.js?v=pos-web-2026-12-17b"></script>
-<script src="pos_reader.js?v=pos-web-2026-12-17b"></script>
-<script src="pos_shim.js?v=pos-web-2026-12-17b"></script>
-<script src="store_order.js?v=pos-web-2026-12-17b"></script>
-<script src="search-norm.js?v=pos-web-2026-12-17b"></script>
-<script src="search-words.js?v=pos-web-2026-12-17b"></script>
+<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-17c">
+<script src="config.js?v=pos-web-2026-12-17c"></script>
+<script src="boot.js?v=pos-web-2026-12-17c"></script>
+<script src="auth.js?v=pos-web-2026-12-17c"></script>
+<script src="pos_reader.js?v=pos-web-2026-12-17c"></script>
+<script src="pos_shim.js?v=pos-web-2026-12-17c"></script>
+<script src="store_order.js?v=pos-web-2026-12-17c"></script>
+<script src="search-norm.js?v=pos-web-2026-12-17c"></script>
+<script src="search-words.js?v=pos-web-2026-12-17c"></script>
 <script src="mitsubachi.js?v=0.4.1"></script>
-<script src="pos_band.js?v=pos-web-2026-12-17b"></script>
+<script src="pos_band.js?v=pos-web-2026-12-17c"></script>
 <!-- 1217a: ここまで -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>単品分析モード（単品ABC・ロス率分析） — POS分析システム</title>
@@ -2225,6 +2225,7 @@ async function runItemLevel(stores, flt, kFrom, kTo){
     x.disc  += da;
     x.dqty  += Math.abs(parseFloat(r.discount_qty)||0);
     x.wd[wi] += qy; x.wdSales[wi] += sa; x.wdDisc[wi] += da;
+    if (window.PosWeek) window.PosWeek.add(x, wi, r);   // 1217c: 曜日ごとの来客数（写しの部品）
   }
   // 廃棄：部門を逆引きで解決（999999もマスタで部門復元）→当部門のものを canon でマージ・販売日へ-1日シフト
   // 2026-08-18 A-2/C: 廃棄データは商品名を持たない。売上側で解決した「(店,コード)の代表名」を
@@ -3465,6 +3466,8 @@ function showWdOverlay(g, mx, my){
     `<tr><th>廃棄率</th>${rcRow("waste","waste",g.wasteRate)}</tr>`+
     `</tbody></table>`;
   el.innerHTML=`<button type="button" class="wd-close" title="閉じる">×</button><div class="wt">${escapeHtml(g.name||"")}</div><div class="wsub">曜日：数量（棒・左軸）＋指数（線・右軸/平均=100）／${state.agg==="avg"?"1日平均":"期間合計"}・右端＝期間平均　<span style="color:#93c5fd">（カードはドラッグで移動）</span></div>${svg}${tbl}`;
+  if (window.PosWeek) window.PosWeek.decorate(el, g, { state, WD_ORDER, WD_LABEL, fmtPct, thrValues, rateClass, hlStyle, weekdayRatesOf, scopeLabel, filterLabel,
+    redraw: () => { const L = el.style.left, T = el.style.top; _wdCurKey = null; showWdOverlay(g, 0, 0); el.style.left = L; el.style.top = T; } });   // 1217c: 写しの部品
   el.style.display="block";
   _placeOverlay(el,mx,my);
   requestAnimationFrame(()=>el.classList.add("show"));
@@ -3607,6 +3610,6 @@ document.getElementById("abcGroupBy").addEventListener("change",(e)=>{
 
 init().catch(e=>setStatus("初期化エラー: "+e.message));
 </script>
-<script src="idle_detector.js?v=pos-web-2026-12-17b" defer></script>
+<script src="idle_detector.js?v=pos-web-2026-12-17c" defer></script>
 </body>
 </html>

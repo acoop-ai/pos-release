@@ -15,8 +15,6 @@ html { padding-top: var(--pb-h); scroll-padding-top: var(--pb-h); }
 .pb-btn:hover, .pb-btn:focus-visible { background: #4b5563; outline: none; }
 .pb-btn[hidden] { display: none; }
 .pb-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.pb-bee { display: flex; align-items: center; min-width: 0; color: #fde68a; }
-.pb-bee .mb-wait { color: #fde68a; }
 .pb-sp { flex: 1 1 auto; }
 .pb-ver { display: flex; align-items: center; gap: 6px; color: #fde68a; white-space: nowrap; }
 .pb-ver[hidden] { display: none; }
@@ -30,7 +28,7 @@ html { padding-top: var(--pb-h); scroll-padding-top: var(--pb-h); }
 .pb-gate { position: fixed; inset: 0; z-index: 10002; display: flex; align-items: center; justify-content: center; background: #eef1f7; }
 .pb-gate[hidden] { display: none; }
 .pb-card { width: min(440px, calc(100vw - 32px)); background: #fff; border-radius: 14px; box-shadow: 0 12px 40px rgba(15, 23, 42, .18); padding: 28px 28px 24px; color: #1f2937; font: 15px/1.6 system-ui, -apple-system, "Segoe UI", "Meiryo", sans-serif; }
-.pb-card h1 { font-size: 20px; margin: 0 0 8px; }
+.pb-card h1 { font-size: 20px; margin: 0 0 8px; color: #1f2937; text-shadow: none; }   /* ホームの元の h1（白い字）を受けない */
 .pb-card p { margin: 0 0 18px; }
 .pb-card p.pb-err { color: #a3201b; }
 .pb-go { display: inline-flex; align-items: center; height: 40px; padding: 0 20px; border-radius: 8px; border: 0; background: #2563eb; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
@@ -42,6 +40,22 @@ html { padding-top: var(--pb-h); scroll-padding-top: var(--pb-h); }
 .pb-layer { position: fixed; inset: var(--pb-h) 0 0 0; z-index: 10001; display: flex; align-items: center; justify-content: center; background: rgba(15, 23, 42, .28); }
 .pb-layer[hidden] { display: none; }
 .pb-layer > .mb-place, .pb-layer > .mb-empty, .pb-layer > .mb-err { max-width: min(560px, calc(100vw - 32px)); background: #fff; border-radius: 14px; padding: 18px; box-shadow: 0 12px 40px rgba(15, 23, 42, .25); }
+
+/* 待ち（1217c）: 0.3 秒を越えた待ちだけ、置いた所の真ん中にミツバチのカードを1枚。帯は覆わない */
+.pb-wait { position: fixed; inset: var(--pb-h) 0 0 0; z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box; background: rgba(15, 23, 42, .18); }
+.pb-wait[hidden], .pb-layer:not([hidden]) ~ .pb-wait { display: none; }
+.pb-wait .mb-wait { max-width: min(560px, calc(100vw - 32px)); box-sizing: border-box; background: #fff; color: #1f2937; border: 1px solid #e5e7eb; border-radius: 14px; padding: 14px 22px 14px 12px; box-shadow: 0 12px 40px rgba(15, 23, 42, .25); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", "Meiryo", sans-serif; }
+#pbGuideBody { --mb-place-min: min(60vh, 520px); }
+.pb-gate-bee:empty { display: none; }
+.pb-gate-bee { margin: 0 0 18px; }
+/* 待ちの表示は1つだけ: カード（か誤り・空の札）が出ている間は、元の画面の待ちの印を隠す */
+html[data-pb-page="timeband"] #loading { background: transparent !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+html[data-pb-page="timeband"] #loading .box { display: none !important; }
+html.pb-waiting #heatLoadOverlay, html.pb-layer-on #heatLoadOverlay,
+html.pb-waiting #launchBgProgress, html.pb-layer-on #launchBgProgress, html.pb-heat-on #launchBgProgress,
+html.pb-waiting #statusPill, html.pb-layer-on #statusPill,
+html.pb-waiting[data-pb-page="item_abc"] #status, html.pb-layer-on[data-pb-page="item_abc"] #status,
+html.pb-waiting[data-pb-page="store_picker"] #status, html.pb-layer-on[data-pb-page="store_picker"] #status { visibility: hidden !important; }
 
 /* 単品ABC の「飛ぶ／絞る」（元の検索欄の隣） */
 .pb-smode { display: inline-flex; border: 1px solid #c7d2fe; border-radius: 6px; overflow: hidden; margin-left: 4px; flex: 0 0 auto; }
@@ -58,5 +72,32 @@ html[data-pb-page="timeband"] header { top: var(--pb-h) !important; }
 html[data-pb-page="timeband"] #storeBanner { top: var(--pb-h) !important; }
 html[data-pb-page="timeband"] #closeupHeaderToggle { display: none !important; }
 html[data-pb-page="manual"] aside.toc { top: calc(var(--pb-h) + 1.4rem) !important; max-height: calc(100vh - 2.8rem - var(--pb-h)) !important; }
-@media print { .pb-band, .pb-gate, .pb-layer { display: none !important; } html { padding-top: 0; } }
+@media print { .pb-band, .pb-gate, .pb-layer, .pb-wait { display: none !important; } html { padding-top: 0; } }
 .pb-ai-note { text-align: center; color: #fff; opacity: .85; font-size: .8rem; margin: 6px 0 18px; }
+
+/* 単品分析の曜日のカード: 指標の切り替えと「この図を印刷」（写しで足した物。点数のときの図と表は元のまま） */
+.wd-overlay .pb-wk-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: .15rem 0 .1rem; cursor: auto; }
+.pb-wk-seg { display: inline-flex; border: 1px solid #c7d2fe; border-radius: 8px; overflow: hidden; }
+.pb-wk-seg button { border: 0; background: #fff; color: #1e3a8a; font: inherit; font-size: .9rem; padding: 4px 14px; cursor: pointer; white-space: nowrap; }
+.pb-wk-seg button + button { border-left: 1px solid #c7d2fe; }
+.pb-wk-seg button[aria-pressed="true"] { background: #1e3a8a; color: #fff; font-weight: 700; }
+.pb-wk-seg button:disabled { color: #94a3b8; background: #f8fafc; cursor: not-allowed; }
+.pb-wk-print { border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; border-radius: 8px; font: inherit; font-size: .88rem; padding: 4px 12px; cursor: pointer; white-space: nowrap; }
+.pb-wk-hint { flex: 1; color: #64748b; font-size: .82rem; }
+.pb-wk-print:hover, .pb-wk-seg button:not(:disabled):hover { background: #eef2ff; }
+.pb-wk-seg button[aria-pressed="true"]:hover { background: #1e3a8a; }
+.pb-wk-printbox { display: none; }
+@media print {
+  .pb-wk-printbox { width: 870px; color: #111827; font-family: "Meiryo", system-ui, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pb-wk-printbox h1 { font-size: 15pt; margin: 0 0 3pt; }
+  .pb-wk-printbox .pb-wk-pname { font-size: 13pt; font-weight: 700; margin: 0 0 3pt; }
+  .pb-wk-printbox .pb-wk-meta { font-size: 9.5pt; color: #374151; margin: 0 0 2pt; }
+  .pb-wk-printbox svg { display: block; margin: 4pt 0 2pt; }
+  .pb-wk-printbox table.wdr { border-collapse: collapse; width: 870px; table-layout: fixed; font-variant-numeric: tabular-nums; }
+  .pb-wk-printbox table.wdr th, .pb-wk-printbox table.wdr td { border: 1px solid #d1d5db; padding: 3px 6px; text-align: right; font-size: 10pt; white-space: nowrap; }
+  .pb-wk-printbox table.wdr thead th { background: #eff3fb; color: #1e3a8a; text-align: center; }
+  .pb-wk-printbox table.wdr tbody th { background: #f7f8fa; color: #4b5563; text-align: left; font-weight: 600; white-space: normal; }
+  .pb-wk-printbox table.wdr td.sat { color: #2563eb; } .pb-wk-printbox table.wdr td.sun { color: #dc2626; }
+  .pb-wk-printbox table.wdr .avg-col { border-left: 2px solid #94a3b8; font-weight: 700; background: #f1f5f9; }
+  .pb-wk-printbox .pb-wk-foot { font-size: 8pt; color: #6b7280; margin: 6pt 0 0; text-align: right; }
+}

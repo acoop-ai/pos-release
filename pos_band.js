@@ -133,6 +133,206 @@
   }
   window.PosAbcFilter = { apply: applyFilter, mode: smode };
 
+  // ── 単品分析の「曜日のカード」: 指標の切り替え（点数〈8080 のまま〉・売上金額・来客数・客単価）と、この図だけの印刷 ──
+  //   元の画面から呼ばれるのは2か所だけ（写しの道具の EDITS）: 商品の行を数える所で add()、カードを描いた後で decorate()。
+  //   点数のときは元の図と表に手を入れない（切り替えの帯と印刷の釦を足すだけ）。ほかの指標は、元と同じ置き方で図と表を描き替える
+  var WK = { metric: 'qty', period: null };
+  // 印刷に書く期間は「実行」を押したときの物（押した後に期間を替えても、表の数と合う）
+  document.addEventListener('click', function (e) {
+    if (!e.target || !e.target.closest || !e.target.closest('#runBtn')) return;
+    var a = document.getElementById('dateFrom'), b = document.getElementById('dateTo');
+    WK.period = { f: a ? a.value : '', t: b ? b.value : '' };
+  }, true);
+  var WK_NAMES = { qty: '点数', sales: '売上金額', cust: '来客数', unit: '客単価' };
+  var WK_BLUE = { top: '#1d4ed8', bar1: '#3b82f6', bar2: '#93c5fd', text: '#1e3a8a' };   // 増えると嬉しい物＝青の仲間
+  var WK_LOSS = { disc: '#D1609B', waste: '#A3201B', total: '#2F3640' };                   // 正: _共通\ロスの色\loss_colors.json
+  function wkAdd(x, wi, r) {
+    var p = x.pbw || (x.pbw = { cust: [0, 0, 0, 0, 0, 0, 0], dcust: [0, 0, 0, 0, 0, 0, 0], ok: true });
+    var c = r.cust_cnt;
+    if (c === undefined || c === null || c === '') { p.ok = false; return; }   // 来客数の列が無い月（古い形）がまじる
+    p.cust[wi] += +c || 0;
+    p.dcust[wi] += Math.abs(+r.discount_cust || 0);
+  }
+  function wkNum(v, d) { return isFinite(v) ? v.toLocaleString('ja-JP', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—'; }
+  function wkPct(v) { return isFinite(v) ? (v * 100).toFixed(1) + '%' : '—'; }
+  // 曜日ごとの値（表示の順＝月〜日）と、右端の平均
+  function wkSeries(g, c, m) {
+    var st = c.state, r = st.result, wc = (r.ctx && r.ctx.wdCount) || [1, 1, 1, 1, 1, 1, 1], avg = st.agg === 'avg', days = r.days || 1;
+    var O = c.WD_ORDER, S = g.wdSales || [], D = g.wdDisc || [], p = g.pbw;
+    var sum = function (a) { var s = 0; for (var i = 0; i < 7; i++) s += a[i] || 0; return s; };
+    var per = function (a, wi) { var v = a[wi] || 0; return avg ? (wc[wi] > 0 ? v / wc[wi] : 0) : v; };
+    var idxOf = function (a) { var d0 = sum(a) / days; return O.map(function (wi) { var w = wc[wi] > 0 ? (a[wi] || 0) / wc[wi] : 0; return d0 > 0 ? w / d0 * 100 : 100; }); };
+    var out = { avg: avg };
+    if (m === 'sales') {
+      out.v = O.map(function (wi) { return per(S, wi) / 1000; });
+      out.mean = (avg ? sum(S) / days : sum(S)) / 1000;
+      out.idx = idxOf(S); out.dec = 1; out.unit = '千円'; out.label = '売上';
+    } else if (m === 'cust') {
+      out.v = O.map(function (wi) { return per(p.cust, wi); });
+      out.mean = avg ? sum(p.cust) / days : sum(p.cust);
+      out.idx = idxOf(p.cust); out.dec = avg ? 1 : 0; out.unit = '人'; out.label = '来客数';
+      out.disc = O.map(function (wi) { return p.cust[wi] > 0 ? p.dcust[wi] / p.cust[wi] : NaN; });
+      out.discMean = sum(p.cust) > 0 ? sum(p.dcust) / sum(p.cust) : NaN;
+    } else {   // 客単価＝売上 ÷ 来客数。定価での客単価＝（売上＋値引き額）÷ 来客数。値下がり＝値引き額 ÷（売上＋値引き額）
+      out.v = O.map(function (wi) { return p.cust[wi] > 0 ? (S[wi] || 0) / p.cust[wi] : NaN; });
+      out.list = O.map(function (wi) { return p.cust[wi] > 0 ? ((S[wi] || 0) + (D[wi] || 0)) / p.cust[wi] : NaN; });
+      out.drop = O.map(function (wi) { var t = (S[wi] || 0) + (D[wi] || 0); return t > 0 ? (D[wi] || 0) / t : NaN; });
+      var tc = sum(p.cust), ts = sum(S), td = sum(D);
+      out.mean = tc > 0 ? ts / tc : NaN; out.listMean = tc > 0 ? (ts + td) / tc : NaN; out.dropMean = ts + td > 0 ? td / (ts + td) : NaN;
+      out.dec = 0; out.unit = '円'; out.label = '客単価';
+    }
+    return out;
+  }
+  // 図（元のカードと同じ大きさ・同じ列の位置。棒＝左の目盛り・0 から／線＝指数・右の目盛り・平均=100）
+  function wkSvg(s, c, m) {
+    var W = 870, H = 393, padT = 58, padB = 66, ch = H - padT - padB, TL = 70, TA = 94, WC = (W - TL - TA) / 7;
+    var X = function (i) { return TL + WC * (i + 0.5); };
+    var top = Math.max.apply(null, (s.list || s.v).map(function (v) { return isFinite(v) ? v : 0; }).concat([m === 'unit' ? 1 : 0.1])) * 1.15;
+    var Yq = function (v) { return padT + ch * (1 - v / top); };
+    var baseY = padT + ch, bw = WC * 0.56, out = [];
+    out.push('<defs><linearGradient id="pbwkbar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + WK_BLUE.bar1 + '" stop-opacity="0.9"/><stop offset="1" stop-color="' + WK_BLUE.bar2 + '" stop-opacity="0.55"/></linearGradient></defs>');
+    var HALO = ' stroke="#fff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke"';   // 線と重なっても読める
+    var labs = [], barY = [];   // 数の字は、棒と線を描いた後に上へ重ねる
+    s.v.forEach(function (v, i) {
+      if (!isFinite(v)) { barY[i] = null; labs.push('<text x="' + X(i).toFixed(1) + '" y="' + (baseY - 8) + '" text-anchor="middle" font-size="13" fill="#94a3b8">—</text>'); return; }
+      var y = Yq(v);
+      if (m === 'unit' && isFinite(s.list[i]) && s.list[i] > v) {   // 定価まで（値下がりの分）を桃で上に重ねる
+        var yl = Yq(s.list[i]);
+        out.push('<rect x="' + (X(i) - bw / 2).toFixed(1) + '" y="' + yl.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(0, y - yl).toFixed(1) + '" fill="' + WK_LOSS.disc + '" fill-opacity="0.85"/>');
+        // 値下がりの % は桃の上・客単価の数は青の棒の上（桃が低いときは % をさらに上へ）
+        labs.push('<text x="' + X(i).toFixed(1) + '" y="' + Math.min(yl - 6, y - 24).toFixed(1) + '" text-anchor="middle" font-size="12" font-weight="700" fill="' + WK_LOSS.disc + '"' + HALO + '>−' + wkPct(s.drop[i]) + '</text>');
+      }
+      out.push('<rect x="' + (X(i) - bw / 2).toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(0, baseY - y).toFixed(1) + '" rx="3" fill="url(#pbwkbar)" stroke="' + WK_BLUE.top + '" stroke-width="0.6"/>');
+      var ly = y - 6;
+      barY[i] = ly;
+      labs.push('<text x="' + X(i).toFixed(1) + '" y="' + ly.toFixed(1) + '" text-anchor="middle" font-size="15" font-weight="800" fill="' + WK_BLUE.text + '"' + HALO + '>' + wkNum(v, s.dec) + '</text>');
+    });
+    if (s.idx) {   // 指数（線・右の目盛り）
+      var lo = Math.min.apply(null, [70].concat(s.idx)), hi = Math.max.apply(null, [130].concat(s.idx)); if (hi - lo < 40) { hi += 10; lo -= 10; }
+      var Yi = function (v) { return padT + ch * (1 - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo)); };
+      var pts = s.idx.map(function (v, i) { return [X(i), Yi(v)]; });
+      out.push('<line x1="' + TL + '" y1="' + Yi(100).toFixed(1) + '" x2="' + (W - TA) + '" y2="' + Yi(100).toFixed(1) + '" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4 4"/>');
+      out.push('<text x="' + (W - TA + 7) + '" y="' + (Yi(100) - 3).toFixed(1) + '" font-size="10" fill="#94a3b8">平均</text>');
+      out.push('<polyline points="' + pts.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ') + '" fill="none" stroke="#64748b" stroke-width="2.5" stroke-linejoin="round"/>');
+      s.idx.forEach(function (v, i) {
+        var vy = Yi(v), ty = v >= 100 ? vy - 10 : vy + 20;
+        if (barY[i] != null && Math.abs(ty - barY[i]) < 17) ty = ty < vy ? vy + 20 : vy - 10;   // 棒の数と重なるときは、点の反対側へ
+        out.push('<circle cx="' + X(i).toFixed(1) + '" cy="' + vy.toFixed(1) + '" r="4.5" fill="#fff" stroke="#64748b" stroke-width="2.5"/>');
+        labs.push('<text x="' + X(i).toFixed(1) + '" y="' + ty.toFixed(1) + '" text-anchor="middle" font-size="13" font-weight="700" fill="#475569"' + HALO + '>' + Math.round(v) + '</text>');
+      });
+      out.push('<text x="' + (W - 10) + '" y="' + (padT - 16) + '" text-anchor="end" font-size="15" font-weight="700" fill="#64748b">指数</text>');
+      out.push('<text x="' + (W - TA + 7) + '" y="' + (Yi(hi) + 10).toFixed(1) + '" font-size="11" fill="#64748b">' + Math.round(hi) + '</text>');
+      out.push('<text x="' + (W - TA + 7) + '" y="' + Yi(lo).toFixed(1) + '" font-size="11" fill="#64748b">' + Math.round(lo) + '</text>');
+    }
+    c.WD_ORDER.forEach(function (wi, i) {
+      var col = wi === 0 ? '#dc2626' : wi === 6 ? '#2563eb' : '#64748b';
+      out.push('<text x="' + X(i).toFixed(1) + '" y="' + (H - 18) + '" text-anchor="middle" font-size="20" font-weight="700" fill="' + col + '">' + c.WD_LABEL[wi] + '</text>');
+    });
+    out.push('<text x="10" y="' + (padT - 16) + '" font-size="16" font-weight="800" fill="' + WK_BLUE.text + '">' + s.label + '（' + s.unit + '）</text>');
+    out.push('<text x="' + (TL - 8) + '" y="' + (baseY - 1) + '" text-anchor="end" font-size="12" fill="' + WK_BLUE.text + '">0</text>');
+    out.push('<text x="' + (TL - 8) + '" y="' + (padT + 10) + '" text-anchor="end" font-size="12" fill="' + WK_BLUE.text + '">' + wkNum(top, s.dec) + '</text>');
+    if (m === 'unit') out.push('<rect x="' + (W - TA + 6) + '" y="' + (padT - 30) + '" width="12" height="12" fill="' + WK_LOSS.disc + '"/><text x="' + (W - TA + 22) + '" y="' + (padT - 20) + '" font-size="12" fill="' + WK_LOSS.disc + '">値下がり</text>');
+    return '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">' + out.join('') + labs.join('') + '</svg>';
+  }
+  // 表（行の見出し＋月〜日＋平均。元のカードと同じ列の幅）
+  function wkTable(s, g, c, m) {
+    var O = c.WD_ORDER, L = c.WD_LABEL, TL = 70, TA = 94, WC = (870 - TL - TA) / 7;
+    var cls = function (wi) { return wi === 0 ? 'sun' : wi === 6 ? 'sat' : ''; };
+    var cols = '<colgroup><col style="width:' + TL + 'px">' + O.map(function () { return '<col style="width:' + WC.toFixed(2) + 'px">'; }).join('') + '<col style="width:' + TA + 'px"></colgroup>';
+    var head = O.map(function (wi) { return '<th class="' + cls(wi) + '">' + L[wi] + '</th>'; }).join('') + '<th class="avg-col">平均</th>';
+    var row = function (name, arr, mean, f, style) {
+      return '<tr><th>' + name + '</th>' + arr.map(function (v, i) { return '<td class="' + cls(O[i]) + '"' + (style ? ' style="' + style + '"' : '') + '>' + f(v) + '</td>'; }).join('') + '<td class="avg-col"' + (style ? ' style="' + style + '"' : '') + '>' + f(mean) + '</td></tr>';
+    };
+    var body = row(s.label + '（' + s.unit + '）', s.v, s.mean, function (v) { return wkNum(v, s.dec); });
+    if (m === 'sales') {   // ロス率・値引率・廃棄率（元のカードと同じ数・同じ色の付け方）
+      var thr = c.thrValues(g, c.state.result.level), rates = c.weekdayRatesOf(g);
+      var rc = function (key, metric, avgRate) {
+        return rates.map(function (rt) { return rt.has ? '<td style="' + c.hlStyle(c.rateClass(rt[key], metric, thr)) + '">' + c.fmtPct(rt[key]) + '</td>' : '<td style="color:#cbd5e0">—</td>'; }).join('') + '<td class="avg-col" style="' + c.hlStyle(c.rateClass(avgRate, metric, thr)) + '">' + c.fmtPct(avgRate) + '</td>';
+      };
+      body += '<tr><th>ロス率</th>' + rc('loss', 'loss', g.lossRate) + '</tr><tr><th>値引率</th>' + rc('disc', 'loss', g.discRate) + '</tr><tr><th>廃棄率</th>' + rc('waste', 'waste', g.wasteRate) + '</tr>';
+    } else if (m === 'cust') {
+      body += row('値引き品を<br>買った客', s.disc, s.discMean, wkPct, 'color:' + WK_LOSS.disc + ';font-weight:700');
+    } else {
+      body += row('定価なら（円）', s.list, s.listMean, function (v) { return wkNum(v, 0); });
+      body += row('値下がり', s.drop, s.dropMean, function (v) { return isFinite(v) ? (v > 0 ? '−' : '') + wkPct(v) : '—'; }, 'color:' + WK_LOSS.disc + ';font-weight:700');
+    }
+    return '<table class="wdr">' + cols + '<thead><tr><th></th>' + head + '</tr></thead><tbody>' + body + '</tbody></table>';
+  }
+  function wkLegend(c, m) {
+    var a = c.state.agg === 'avg' ? '1日平均' : '期間合計';
+    if (m === 'sales') return '曜日：売上（千円・棒・左の目盛り）＋指数（線・右の目盛り／平均=100）／' + a + '・右端＝期間平均';
+    if (m === 'cust') return '曜日：来客数（この品を買った客・棒・左の目盛り）＋指数（線・右の目盛り／平均=100）／' + a + '・右端＝期間平均';
+    return '曜日：客単価（この品の売上 ÷ 買った客・青の棒）＋値下がり（定価なら との差・桃）。定価なら＝（売上＋値引き額）÷ 買った客';
+  }
+  function wkDecorate(el, g, c) {
+    var hasCust = !!(g.pbw && g.pbw.ok), m = WK.metric;
+    var why = g.pbw ? '来客数の無い月がまじるため、来客数・客単価は出せません' : '来客数・客単価は商品の行だけ（まとめた行は同じ客を重ねて数えるため）';
+    if ((m === 'cust' || m === 'unit') && !hasCust) m = 'qty';   // この行で出せない指標を選んでいたら、点数（元のカード）を出す。選んだ物は覚えたまま
+    WK.shown = m;
+    var bar = E('div', 'pb-wk-bar'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', '図の指標');
+    var seg = E('div', 'pb-wk-seg');
+    ['qty', 'sales', 'cust', 'unit'].forEach(function (k) {
+      var b = E('button', '', WK_NAMES[k]); b.type = 'button'; b.dataset.metric = k;
+      b.setAttribute('aria-pressed', k === m ? 'true' : 'false');
+      if ((k === 'cust' || k === 'unit') && !hasCust) { b.disabled = true; b.title = why; }
+      b.addEventListener('click', function (e) { e.stopPropagation(); if (WK.shown === k) return; WK.metric = k; c.redraw(); });   // 描き直すと釦が外れるので、外を押した扱い（カードを閉じる）にしない
+      seg.appendChild(b);
+    });
+    var pr = E('button', 'pb-wk-print', '🖨 この図を印刷'); pr.type = 'button';
+    pr.addEventListener('click', function (e) { e.stopPropagation(); wkPrint(el, g, c); });
+    bar.appendChild(seg);
+    if (!hasCust) bar.appendChild(E('span', 'pb-wk-hint', why));
+    bar.appendChild(pr);
+    bar.addEventListener('mousedown', function (e) { e.stopPropagation(); });   // 押すときにカードを動かさない
+    var sub = el.querySelector('.wsub');
+    if (sub) sub.parentNode.insertBefore(bar, sub.nextSibling); else el.insertBefore(bar, el.firstChild);
+    if (m === 'qty') return;
+    var svg = el.querySelector('svg'), tbl = el.querySelector('table.wdr');
+    var s = wkSeries(g, c, m);
+    if (sub) sub.textContent = wkLegend(c, m);
+    if (svg) svg.outerHTML = wkSvg(s, c, m);
+    if (tbl) tbl.outerHTML = wkTable(s, g, c, m);
+  }
+  // この図だけを1枚に印刷（題・範囲・期間・集計・指標・凡例・図・表。画面の残りは隠す）
+  function wkPrint(el, g, c) {
+    var st = c.state, r = st.result || {}, ctx = r.ctx || {};
+    var scope = ''; try { scope = c.scopeLabel(ctx.scope); } catch (e) { scope = ''; }
+    var flt = ''; try { flt = c.filterLabel(ctx.flt) || ''; } catch (e) { flt = ''; }
+    var pd = WK.period || {}, f = pd.f || (document.getElementById('dateFrom') || {}).value || '', t = pd.t || (document.getElementById('dateTo') || {}).value || '';
+    var old = document.getElementById('pbWkPrint'); if (old) old.remove();
+    var box = E('div', 'pb-wk-printbox'); box.id = 'pbWkPrint';
+    box.appendChild(E('h1', '', '単品分析　曜日の動き（' + WK_NAMES[WK.shown || WK.metric] + '）'));
+    box.appendChild(E('p', 'pb-wk-pname', g.name || ''));
+    box.appendChild(E('p', 'pb-wk-meta', '範囲：' + scope + (flt ? '　' + flt : '') + '　期間：' + f + ' 〜 ' + t + '（' + (r.days || 0) + '日）　集計：' + (st.agg === 'avg' ? '1日平均' : '期間合計')));
+    var sub = el.querySelector('.wsub');
+    box.appendChild(E('p', 'pb-wk-meta', '凡例：' + (sub ? sub.textContent.replace(/（カードはドラッグで移動）/, '').trim() : '')));
+    var fig = el.querySelector('svg'), tbl = el.querySelector('table.wdr');
+    if (fig) {   // 写した図の中の名前（グラデーションの id）を付け替える（画面のカードと同じ名前だと、隠れたカードの方を指して色が出ない）
+      var fc = fig.cloneNode(true);
+      fc.querySelectorAll('[id]').forEach(function (n) {
+        var o = 'url(#' + n.id + ')', nu = 'url(#' + n.id + '_pbp)';
+        n.id = n.id + '_pbp';
+        fc.querySelectorAll('[fill],[stroke]').forEach(function (u) {
+          if (u.getAttribute('fill') === o) u.setAttribute('fill', nu);
+          if (u.getAttribute('stroke') === o) u.setAttribute('stroke', nu);
+        });
+      });
+      box.appendChild(fc);
+    }
+    if (tbl) box.appendChild(tbl.cloneNode(true));
+    var now = new Date(), p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+    box.appendChild(E('p', 'pb-wk-foot', 'POS総合分析　印刷 ' + now.getFullYear() + '-' + p2(now.getMonth() + 1) + '-' + p2(now.getDate()) + ' ' + p2(now.getHours()) + ':' + p2(now.getMinutes()) + '　生成物の作成にAIを利用しています。'));
+    document.body.appendChild(box);
+    var css = E('style', ''); css.id = 'pbWkPrintCss';
+    css.textContent = '@page{size:A4 landscape;margin:10mm}@media print{body>*:not(#pbWkPrint){display:none!important}#pbWkPrint{display:block!important}}';
+    document.head.appendChild(css);
+    document.documentElement.classList.add('pb-wk-printing');
+    var done = function () { window.removeEventListener('afterprint', done); document.documentElement.classList.remove('pb-wk-printing'); css.remove(); box.remove(); };
+    window.addEventListener('afterprint', done);
+    window.print();
+  }
+  window.PosWeek = { add: wkAdd, decorate: wkDecorate, metric: function () { return WK.metric; } };
+
   // ── 上の帯 ──
   var TITLES = { 'index.html': 'POS分析システム', 'store_picker.html': '時間帯動向（店舗別）', 'item_abc_ui.html': '単品分析', 'manual.html': '利用ガイド' };
   var ui = {};
@@ -147,7 +347,6 @@
     });
     if (HOME) { top.hidden = true; back.hidden = true; }
     var title = E('span', 'pb-title', PAGE === 'timeband_ui_v9_35.html' ? (window.PosShim && window.PosShim.store ? '時間帯動向（店舗別）' : '時間帯動向（全体）') : (TITLES[PAGE] || ''));
-    ui.bee = E('span', 'pb-bee'); ui.bee.id = 'pbBee'; ui.bee.setAttribute('aria-live', 'polite');
     ui.ver = E('span', 'pb-ver'); ui.ver.hidden = true; ui.verText = E('span', '', '');
     var vb = E('button', 'pb-btn', '読み直す'); vb.type = 'button'; vb.addEventListener('click', function () { location.reload(); });
     ui.ver.appendChild(ui.verText); ui.ver.appendChild(vb);
@@ -155,7 +354,7 @@
     ui.out = E('button', 'pb-btn', 'ログアウト'); ui.out.type = 'button'; ui.out.id = 'pbOut'; ui.out.hidden = true;
     ui.out.addEventListener('click', function () { if (window.PosAuth) window.PosAuth.logout(); });
     var ver = E('span', 'pb-ai', '版 ' + BUILD); ver.id = 'pbVerNow';   // 画面の版はここで確かめる（上の帯の右端）
-    [top, back, title, ui.bee, E('span', 'pb-sp'), ui.ver, ui.who, ui.out, ver].forEach(function (x) { b.appendChild(x); });
+    [top, back, title, E('span', 'pb-sp'), ui.ver, ui.who, ui.out, ver].forEach(function (x) { b.appendChild(x); });
     document.body.insertBefore(b, document.body.firstChild);
     // 生成AIの表示は、画面のいちばん下に小さく1行（決まり）。利用ガイドは本文の最後に同じ字があるので出さない
     if (PAGE !== 'manual.html') { var foot = E('p', 'pb-foot', '生成物の作成にAIを利用しています。'); foot.id = 'pbFoot'; document.body.appendChild(foot); }
@@ -166,34 +365,75 @@
     ui.gateMsg = E('p', '', '');
     ui.gateBtn = E('button', 'pb-go', '会社の Google でログイン'); ui.gateBtn.type = 'button'; ui.gateBtn.id = 'pbGateGo';
     ui.gateBtn.addEventListener('click', function () { if (ui.gateFn) { ui.gateBtn.disabled = true; ui.gateFn(); } });
-    card.appendChild(ui.gateMsg); card.appendChild(ui.gateBtn);
+    ui.gateBee = E('div', 'pb-gate-bee');   // ログインを確かめる間のミツバチ（カードの中・字の行と入れ替える）
+    card.appendChild(ui.gateMsg); card.appendChild(ui.gateBee); card.appendChild(ui.gateBtn);
     ui.gateNote = E('p', 'pb-note', '本部のアカウントでログインします。パスワードは Google の画面（accounts.google.com）でだけ入れてください。'); card.appendChild(ui.gateNote);
     ui.gate.appendChild(card);
     document.body.appendChild(ui.gate);
 
     ui.layer = E('div', 'pb-layer'); ui.layer.hidden = true; ui.layer.id = 'pbLayer';
     document.body.appendChild(ui.layer);
+    // 画面の待ちの幕（帯の下・真ん中にカード1枚）。誤り・空の札が出ている間は出さない（CSS）
+    ui.wait = E('div', 'pb-wait'); ui.wait.hidden = true; ui.wait.id = 'pbWait';
+    document.body.appendChild(ui.wait);
   }
 
-  // ── 待ち（帯の中にミツバチ。0.3 秒までに終われば何も出さない）──
-  var busyN = 0, busyH = null, prog = null;
-  function beeWait(text) {
-    if (!window.Mitsubachi || !ui.bee) return null;
-    return window.Mitsubachi.wait(ui.bee, { text: text, place: 'inline', delay: 300 });
+  // ── 待ち（0.3 秒を越えた待ちだけ、画面の真ん中にミツバチのカードを1枚。1217c）──
+  //   置く所: 画面の待ち＝帯の下の幕（#pbWait・帯は覆わない）の真ん中／利用ガイド＝本文の場所の真ん中（目次は覆わない・loadGuide）
+  //          ／ログインを確かめる＝ログインの幕のカードの中（authUI.busy）
+  //   時間帯動向は、元の画面の待ちの印（画面の「読み込み中…」・表の上の「検索データを取得中…」「集計中…」）が出ている間も、同じ幕に出す
+  //   待ちの表示は1つだけ: カードを出す間は、元の画面の待ちの印（回る丸・字の行・右下の「取得中」）を隠す（html.pb-waiting・CSS）
+  //   裏の読み込み（時間帯動向で、元の画面が右下に「取得中」を出して使えるままにしている物）は、幕を出さない（画面を止めない）
+  var TB = PAGE === 'timeband_ui_v9_35.html';
+  var W = { n: 0, prog: null, mark: '', h: null, text: '' };
+  function tbState() { try { return typeof state !== 'undefined' && state ? state : null; } catch (e) { return null; } }   // 元の画面の state（裏の読み込み中か）
+  function waitText() {
+    var net = W.n > 0 || !!W.prog;
+    var t = net ? (W.prog ? W.prog.label + '（' + W.prog.done + '/' + W.prog.total + '）' : '数を取り寄せています') : '';
+    if (W.mark) return t || W.mark;
+    if (!net) return '';
+    if (TB) { var s = tbState(); if (s && (s.bgFetching || s.itemBgFetching)) return ''; }   // 裏の読み込み（元の画面の右下の「取得中」だけ）
+    return t;
+  }
+  function waitSync() {
+    if (!ui.wait || !window.Mitsubachi) return;
+    var t = waitText();
+    if (!t) { if (W.h) { W.h.end(); W.h = null; } ui.wait.hidden = true; document.documentElement.classList.remove('pb-waiting'); return; }
+    if (!W.h) {
+      W.text = t;
+      W.h = window.Mitsubachi.wait(ui.wait, { text: t, place: 'center', delay: 300,
+        onShown: function () { ui.wait.hidden = false; document.documentElement.classList.add('pb-waiting'); } });   // 元の画面の印は、カードを出した時に隠す（すぐ終わる待ちでちらつかせない）
+    } else if (t !== W.text) { W.text = t; W.h.stage(t); }
+    if (W.prog && W.h.progress) W.h.progress(W.prog.total ? W.prog.done / W.prog.total : 1);
+  }
+  // 時間帯動向: 元の画面の待ちの印を見る（元の画面のコードは替えない）
+  function watchMarks() {
+    if (!TB || typeof MutationObserver !== 'function') return;
+    var L = $('loading'), H = $('heatLoadOverlay'), T = $('heatLoadText');
+    if (!L && !H) return;
+    var read = function () {
+      var m = '';
+      if (L && L.style.display === 'flex') m = '読み込み中…';
+      else if (H && H.style.display === 'flex') m = (T && T.textContent || '').trim() || '集計中…';
+      document.documentElement.classList.toggle('pb-heat-on', !!(H && H.style.display === 'flex'));   // 表の覆いが出ている間は、右下の同じ字（検索データ取得中）を出さない
+      if (m !== W.mark) { W.mark = m; waitSync(); }
+    };
+    var mo = new MutationObserver(read);
+    [L, H].forEach(function (e) { if (e) mo.observe(e, { attributes: true, attributeFilter: ['style'] }); });
+    if (T) mo.observe(T, { childList: true, characterData: true, subtree: true });
+    read();
   }
   function busy() {
-    busyN++;
-    if (busyN === 1 && !prog && !busyH) busyH = beeWait('数を取り寄せています');
+    W.n++; waitSync();
     var ended = false;
-    return { end: function () { if (ended) return; ended = true; busyN--; if (busyN <= 0) { busyN = 0; if (busyH) { busyH.end(); busyH = null; } } } };
+    return { end: function () { if (ended) return; ended = true; W.n = Math.max(0, W.n - 1); waitSync(); } };
   }
   function progress(label, total) {
-    if (busyH) { busyH.end(); busyH = null; }
-    var h = beeWait(label + '（0/' + total + '）'), me = { done: 0 };
-    prog = me;
+    var me = { label: label, done: 0, total: total };
+    W.prog = me; waitSync();
     return {
-      set: function (d) { me.done = d; if (h && h.stage) h.stage(label + '（' + d + '/' + total + '）'); if (h && h.progress) h.progress(total ? d / total : 1); },
-      end: function () { if (h) h.end(); h = null; if (prog === me) prog = null; if (busyN > 0 && !busyH) busyH = beeWait('数を取り寄せています'); }
+      set: function (d) { me.done = d; if (W.prog === me) waitSync(); },
+      end: function () { if (W.prog === me) { W.prog = null; waitSync(); } }
     };
   }
   function netText(e) {
@@ -202,29 +442,39 @@
     if (e && e.pos && e.message) return String(e.message);
     return '窓口につながりませんでした（通信の切れ目かもしれません）。もう一度押してください。';
   }
+  // 誤り・空の札の幕: 出ている間は、待ちの幕と元の画面の待ちの印を出さない（待ちの表示は1つだけ）
+  function layerShow(on) {
+    if (!on) ui.layer.replaceChildren();
+    ui.layer.hidden = !on;
+    document.documentElement.classList.toggle('pb-layer-on', !!on);
+  }
   // 誤り: 1枚の札にまとめる（同時に落ちた読み込みを、もう一度で全部やり直す）
   var failQ = [], failBox = null;
   function fail(e, retry, giveUp) {
     failQ.push({ retry: retry, giveUp: giveUp });
     if (failBox || !window.Mitsubachi) { if (!window.Mitsubachi) { var q0 = failQ; failQ = []; q0.forEach(function (x) { x.giveUp(); }); } return; }
-    ui.layer.hidden = false;
+    layerShow(true);
     failBox = window.Mitsubachi.error(ui.layer, {
       title: '数を取り寄せられませんでした', text: netText(e),
-      onRetry: function () { var q = failQ; failQ = []; ui.layer.replaceChildren(); ui.layer.hidden = true; failBox = null; q.forEach(function (x) { x.retry(); }); },
+      onRetry: function () { var q = failQ; failQ = []; layerShow(false); failBox = null; q.forEach(function (x) { x.retry(); }); },
       closeLabel: '閉じる',
-      onClose: function () { var q = failQ; failQ = []; ui.layer.replaceChildren(); ui.layer.hidden = true; failBox = null; q.forEach(function (x) { x.giveUp(); }); }
+      onClose: function () { var q = failQ; failQ = []; layerShow(false); failBox = null; q.forEach(function (x) { x.giveUp(); }); }
     });
   }
   var nodataShown = false;
   function nodata() {
     if (nodataShown || !window.Mitsubachi) return;
     nodataShown = true;
-    ui.layer.hidden = false;
+    layerShow(true);
     window.Mitsubachi.empty(ui.layer, { title: '数がまだ届いていません', text: '毎朝の取り込みのあとに届きます。少し待ってから、もう一度開いてください。', actionLabel: 'もう一度開く', onAction: function () { location.reload(); } });
   }
 
   // ── ログイン（PosAuth の幕の形）──
+  // ログインを確かめる間: 0.3 秒を越えたら、カードの字の行をミツバチ（字つき）に替える
+  var gateW = null;
+  function gateWaitEnd() { if (gateW) { gateW.end(); gateW = null; } if (ui.gateMsg) ui.gateMsg.hidden = false; }
   function gate(text, isErr, fn) {
+    gateWaitEnd();
     ui.gate.hidden = false; ui.gateH1.hidden = false; ui.gateNote.hidden = false;
     ui.gateMsg.textContent = text || '会社の Google アカウントでログインしてください。';
     ui.gateMsg.className = isErr ? 'pb-err' : '';
@@ -238,20 +488,27 @@
     ui.gateH1.hidden = true; ui.gateNote.hidden = true;
     ui.gateMsg.textContent = '開発中です。いまは開けません。'; ui.gateMsg.className = '';
     ui.gateFn = null; ui.gateBtn.hidden = true;
-    if (ui.layer) { ui.layer.hidden = true; ui.layer.replaceChildren(); }
+    gateWaitEnd();
+    if (ui.layer) layerShow(false);
     if (window.PosReader) window.PosReader.clear();   // この端末に前に控えた数も目次も消す（窓口が答えない人の手元に残さない）
   }
   var authUI = {
     gate: gate,
     dev: devClosed,
-    busy: function (text) { ui.gate.hidden = false; ui.gateMsg.textContent = text; ui.gateMsg.className = ''; ui.gateBtn.hidden = true; },
+    busy: function (text) {
+      gateWaitEnd();
+      ui.gate.hidden = false; ui.gateMsg.textContent = text; ui.gateMsg.className = ''; ui.gateBtn.hidden = true;
+      if (window.Mitsubachi) gateW = window.Mitsubachi.wait(ui.gateBee, { text: text, place: 'inline', delay: 300, onShown: function () { ui.gateMsg.hidden = true; } });
+    },
     retry: function (o) {
+      gateWaitEnd();
       ui.gate.hidden = false; ui.gateMsg.textContent = o.text; ui.gateMsg.className = 'pb-err';
       ui.gateFn = o.retry; ui.gateBtn.textContent = 'もう一度ためす'; ui.gateBtn.hidden = false; ui.gateBtn.disabled = false;
     },
     netText: netText
   };
   function onReady(email) {
+    gateWaitEnd();
     ui.gate.hidden = true;
     ui.who.textContent = email || '';
     ui.out.hidden = false;
@@ -299,7 +556,7 @@
   function loadGuide() {
     var host = $('pbGuideBody');
     if (!host || !window.PosAuth) return;
-    var w = busy();
+    var w = window.Mitsubachi ? window.Mitsubachi.wait(host, { text: '利用ガイドを取り寄せています', place: 'center', delay: 300 }) : { end: function () {} };   // 本文の場所の真ん中（目次は覆わない）
     window.PosAuth.call('guide', null, { giveUp: window.PosAuth.GIVEUP_MS }).then(function (r) {
       w.end();
       if (r && r.auth) { gate(r.error, true, null); return; }
@@ -343,6 +600,8 @@
   function start() {
     buildBand();
     bindSearchMode();
+    watchMarks();
+    waitSync();   // 帯を作る前に始まった読み込み（店えらびは開いてすぐ読む）の待ちも出す
     if (window.PosAuth) window.PosAuth.start(onReady, authUI); else gate('ログインの部品がありません。', true, null);
     setTimeout(verCheck, 1500);
   }
