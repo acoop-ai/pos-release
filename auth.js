@@ -19,7 +19,7 @@
   };
   var mem = null;   // 置き場に書けない端末でも、ページを開いている間は使える
   var RETURN_KEY = 'pos_abc_return_v1';        // ログインの前に見ていた画面（boot.js が戻ったときに使う・このタブの間だけ）
-  var RETURN_RE = /^\?v=(?:item|guide)(?:&s=[A-Za-z][A-Za-z0-9_-]{0,39})?$/;
+  var RETURN_RE = /^(?:index|store_picker|item_abc_ui|timeband_ui_v9_35|manual)\.html(?:\?store=[A-Za-z0-9_-]{1,8})?$/;   // 戻れるのは写した画面だけ（同じ置き場・決まった形）
   var CLIENT_RE = /^[A-Za-z0-9._-]{1,200}\.apps\.googleusercontent\.com$/;
   var UI = null;
   function ready() { return !!(CONFIG.gasUrl && !/^__/.test(CONFIG.gasUrl) && CONFIG.redirectUri && !/^__/.test(CONFIG.redirectUri)); }
@@ -40,7 +40,10 @@
 
   function randomState() { var a = new Uint8Array(16); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
   function login() {
-    try { if (RETURN_RE.test(location.search)) sessionStorage.setItem(RETURN_KEY, location.search); else sessionStorage.removeItem(RETURN_KEY); } catch (e) { /* 戻れなくてもホームから入り直せる */ }
+    try {
+      var here = (location.pathname.split('/').pop() || 'index.html') + location.search;
+      if (RETURN_RE.test(here)) sessionStorage.setItem(RETURN_KEY, here); else sessionStorage.removeItem(RETURN_KEY);
+    } catch (e) { /* 戻れなくてもホームから入り直せる */ }
     return client().then(function (cid) {
       var now = Date.now(), s = randomState();
       var pending = (store.get(STATE_KEY) || []).filter(function (x) { return now - x.t < STATE_MAX_AGE; }).slice(-4);
@@ -110,7 +113,7 @@
   /** この端末の札と、この端末に控えた数を捨てる（Google の許可は取り消さない＝ほかのアプリ・端末を落とさない） */
   function logout() {
     mem = null; store.del(SESSION_KEY);
-    var done = function () { location.replace(location.pathname); };
+    var done = function () { location.replace('index.html'); };   // ホームへ（全店の画面を開き直して数を取り寄せ直さない）
     if (window.PosReader) window.PosReader.clear().then(done, done); else done();
   }
 
@@ -125,6 +128,7 @@
       ui.busy('ログインを確かめています…');
       exchange(tok).then(function (r) {
         if (r.ok) { go(); return; }
+        if (r.dev && ui.dev) { ui.dev(); return; }   // 開発中（窓口が PO のほかに答えない）
         if (r.retry) { ui.retry({ text: r.error || 'ログインできませんでした。', retry: function () { again(tok); }, close: login }); return; }
         ui.gate(r.error || 'ログインできませんでした。', true, login);
       }, function (e) {

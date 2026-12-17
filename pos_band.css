@@ -1,0 +1,61 @@
+/* POS総合分析 1217a — 8080 の元の画面に足す物だけ（上の帯・ログインの幕・待ち・絞る）。元の画面の見た目には、帯の高さの分だけ下げる以外は触らない */
+:root { --pb-h: 36px; }
+html { padding-top: var(--pb-h); scroll-padding-top: var(--pb-h); }
+.pb-band {
+  position: fixed; top: 0; left: 0; right: 0; height: var(--pb-h); z-index: 10000; box-sizing: border-box;
+  display: flex; align-items: center; gap: 8px; padding: 0 12px;
+  background: #1f2937; color: #f9fafb; font: 13px/1.2 system-ui, -apple-system, "Segoe UI", "Meiryo", sans-serif;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .25);
+}
+.pb-band a, .pb-band button { font: inherit; }
+.pb-btn {
+  display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 6px; border: 1px solid #4b5563;
+  background: #374151; color: #f9fafb; text-decoration: none; cursor: pointer; white-space: nowrap;
+}
+.pb-btn:hover, .pb-btn:focus-visible { background: #4b5563; outline: none; }
+.pb-btn[hidden] { display: none; }
+.pb-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pb-bee { display: flex; align-items: center; min-width: 0; color: #fde68a; }
+.pb-bee .mb-wait { color: #fde68a; }
+.pb-sp { flex: 1 1 auto; }
+.pb-ver { display: flex; align-items: center; gap: 6px; color: #fde68a; white-space: nowrap; }
+.pb-ver[hidden] { display: none; }
+.pb-who { color: #d1d5db; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+.pb-ai { color: #9ca3af; font-size: 11px; white-space: nowrap; }
+.pb-foot { flex: 0 0 auto; margin: 0; padding: 2px 12px 3px; text-align: right; color: #6b7280; font-size: 11px; line-height: 15px; }
+@media (max-width: 900px) { .pb-ai, .pb-who { display: none; } .pb-title { display: none; } }
+
+/* ログインの幕（元の画面の上に重ねる・数は出さない） */
+.pb-gate { position: fixed; inset: 0; z-index: 10002; display: flex; align-items: center; justify-content: center; background: #eef1f7; }
+.pb-gate[hidden] { display: none; }
+.pb-card { width: min(440px, calc(100vw - 32px)); background: #fff; border-radius: 14px; box-shadow: 0 12px 40px rgba(15, 23, 42, .18); padding: 28px 28px 24px; color: #1f2937; font: 15px/1.6 system-ui, -apple-system, "Segoe UI", "Meiryo", sans-serif; }
+.pb-card h1 { font-size: 20px; margin: 0 0 8px; }
+.pb-card p { margin: 0 0 18px; }
+.pb-card p.pb-err { color: #a3201b; }
+.pb-go { display: inline-flex; align-items: center; height: 40px; padding: 0 20px; border-radius: 8px; border: 0; background: #2563eb; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.pb-go[hidden] { display: none; }
+.pb-go:disabled { opacity: .55; cursor: default; }
+.pb-card .pb-note { font-size: 12px; color: #6b7280; margin: 14px 0 0; }
+
+/* 誤り・空の札を置く幕（ミツバチの部品の置き場の箱は部品が作る） */
+.pb-layer { position: fixed; inset: var(--pb-h) 0 0 0; z-index: 10001; display: flex; align-items: center; justify-content: center; background: rgba(15, 23, 42, .28); }
+.pb-layer[hidden] { display: none; }
+.pb-layer > .mb-place, .pb-layer > .mb-empty, .pb-layer > .mb-err { max-width: min(560px, calc(100vw - 32px)); background: #fff; border-radius: 14px; padding: 18px; box-shadow: 0 12px 40px rgba(15, 23, 42, .25); }
+
+/* 単品ABC の「飛ぶ／絞る」（元の検索欄の隣） */
+.pb-smode { display: inline-flex; border: 1px solid #c7d2fe; border-radius: 6px; overflow: hidden; margin-left: 4px; flex: 0 0 auto; }
+.pb-smode button { border: 0; background: #fff; color: #1e3a8a; font: inherit; font-size: .82rem; padding: 2px 8px; cursor: pointer; white-space: nowrap; }
+.pb-smode button[aria-pressed="true"] { background: #1e3a8a; color: #fff; font-weight: 700; }
+#tbl tbody tr.pb-out { display: none; }
+
+/* 帯の高さの分だけ、画面の上に留まる物を下げる（元の画面ごと） */
+html[data-pb-page="index"] body, html[data-pb-page="store_picker"] body, html[data-pb-page="item_abc"] body { min-height: calc(100vh - var(--pb-h)) !important; }
+html[data-pb-page="item_abc"] .side { top: calc(var(--pb-h) + .6rem) !important; }
+@media (min-width: 1101px) { html[data-pb-page="item_abc"] #rankCard { top: calc(var(--pb-h) + .6rem) !important; } }
+@media (max-width: 1100px) { html[data-pb-page="item_abc"] #rankCard .rank-head { top: var(--pb-h) !important; } }
+html[data-pb-page="timeband"] header { top: var(--pb-h) !important; }
+html[data-pb-page="timeband"] #storeBanner { top: var(--pb-h) !important; }
+html[data-pb-page="timeband"] #closeupHeaderToggle { display: none !important; }
+html[data-pb-page="manual"] aside.toc { top: calc(var(--pb-h) + 1.4rem) !important; max-height: calc(100vh - 2.8rem - var(--pb-h)) !important; }
+@media print { .pb-band, .pb-gate, .pb-layer { display: none !important; } html { padding-top: 0; } }
+.pb-ai-note { text-align: center; color: #fff; opacity: .85; font-size: .8rem; margin: 6px 0 18px; }

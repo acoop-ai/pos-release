@@ -1,39 +1,820 @@
-"use strict";
-/* POS総合分析 単品ABC・ロス率分析（段1・GitHub Pages 版）
- *   もとは HQ の画面（item_abc_ui.html）。2026-12-11 に写して、数の取り方だけを窓口（GAS）経由に替えた。
- *   計算・商品名の決め方（店×コードごとの最新日の販売時の名前）は変えていない。
- * 信頼境界:
- *   - 数・店や商品の名前は、窓口から来る配信の束（店の POS に登録された名前を含む）＝外から来た字。
- *     画面へは textContent・DOM でだけ入れる（innerHTML に数や名前を混ぜない）。
- *   - 読み口は pos_reader.js の1つだけ（窓口の index・get と、この端末の控え）。札は auth.js だけが持つ。
- *   - この画面の枠（公開）には数・店の名前を置かない。店の並び（store_order.js）は店番号とまとまりの名前だけ。
- * 束（pos_gas_bundles.py が作る）:
- *   表＝t_*（開いたときに1回）・カレンダー＝days・商品＝item_s{店}_d{新部門}_{年月}／item_all_d{新部門}_{年月}
- *   ロス（売上・値引）＝loss_s{店}_{年月}／loss_all_{年月}・廃棄＝waste_{販売日の年月}（行の日付は計上日のまま）
+<!DOCTYPE html>
+<html lang="ja" data-pb-page="item_abc">
+<head>
+<meta charset="UTF-8">
+<!-- 1217a: ここから足した物（8080 の元には無い） -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-3VcZ4He0i0AOVLtYpV2lwwn8OS1GgMYAERsF5wg0jv0=' 'sha256-yCncYIF834gOOw+g0dzZmqNLgx/R2D3IB5sMTTtpJPo='; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="mitsubachi.css?v=0.4.1">
+<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-17a">
+<script src="config.js?v=pos-web-2026-12-17a"></script>
+<script src="boot.js?v=pos-web-2026-12-17a"></script>
+<script src="auth.js?v=pos-web-2026-12-17a"></script>
+<script src="pos_reader.js?v=pos-web-2026-12-17a"></script>
+<script src="pos_shim.js?v=pos-web-2026-12-17a"></script>
+<script src="store_order.js?v=pos-web-2026-12-17a"></script>
+<script src="search-norm.js?v=pos-web-2026-12-17a"></script>
+<script src="search-words.js?v=pos-web-2026-12-17a"></script>
+<script src="mitsubachi.js?v=0.4.1"></script>
+<script src="pos_band.js?v=pos-web-2026-12-17a"></script>
+<!-- 1217a: ここまで -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>単品分析モード（単品ABC・ロス率分析） — POS分析システム</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  /* 2026-06-22 Phase2②: 総合分析(timeband)に合わせた白基調・青アクセント */
+  :root{--brand:#1f6feb;--ink:#111827;--muted:#6b7280;--line:#e6e8ee;--panel:#f7f8fa;
+        --grad:linear-gradient(135deg,#1f6feb 0%,#2563eb 100%);
+        --A:#16a34a;--B:#f59e0b;--C:#ef4444;--D:#94a3b8;
+        --hl-blue:#dbeafe;--hl-yellow:#fef9c3;--hl-red:#fee2e2;}
+  body{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI","Hiragino Kaku Gothic ProN","Meiryo","Noto Sans JP",sans-serif;background:#eef1f7;min-height:100vh;color:var(--ink);padding:1.1rem 1.1rem 3rem;line-height:1.5}
+  .container{max-width:1840px;margin:0 auto}
+  /* PC: 左=操作・合計サイド / 右=ABCリスト の2カラム。狭い画面は縦積み。 */
+  .layout{display:grid;grid-template-columns:420px 1fr;gap:1rem;align-items:start}
+  @media(max-width:1100px){ .layout{grid-template-columns:1fr} }
+  .side{position:sticky;top:.6rem;display:flex;flex-direction:column;gap:.9rem}
+  .side .card,.side details.cfg{margin-bottom:0}
+  .main .card{margin-bottom:0}
+  header.page{text-align:center;color:var(--ink);margin-bottom:1rem}
+  header.page h1{font-size:1.7rem;font-weight:700;color:var(--ink)}
+  header.page .subtitle{font-size:.92rem;color:var(--muted);margin-top:.2rem}
+  .home-link{display:inline-block;color:var(--brand);text-decoration:none;padding:.32rem .9rem;margin-top:.5rem;background:#eff6ff;border:1px solid #dbeafe;border-radius:8px;font-size:.9rem}
+  .home-link:hover{background:#dbeafe}
+  .card{background:#fff;border-radius:14px;padding:1rem 1.3rem;margin-bottom:.9rem;box-shadow:0 10px 28px rgba(17,24,39,.08);border:1px solid var(--line)}
+  .card h2{font-size:1.15rem;margin-bottom:.5rem;padding-bottom:.3rem;border-bottom:2px solid var(--line);color:var(--ink)}
+  .filter-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:.5rem .7rem;margin-top:.2rem}
+  .fgroup{margin-bottom:.6rem;padding-bottom:.45rem;border-bottom:1px dashed var(--line)}
+  .fgroup:last-of-type{border-bottom:none;margin-bottom:.2rem}
+  .fglabel{font-size:.82rem;font-weight:700;color:var(--brand);margin:.2rem 0 .25rem}
+  /* カレンダー（ドラッグ/Shiftで範囲選択） */
+  .period-btn{width:100%;padding:.42rem .55rem;border:1px solid #cbd5e0;border-radius:6px;background:#fff;cursor:pointer;font-size:.9rem;text-align:left}
+  .period-btn:hover{border-color:#93c5fd}
+  .cal-pop{position:absolute;z-index:60;top:100%;left:0;margin-top:4px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 34px rgba(0,0,0,.22);padding:.6rem;width:288px}
+  .cal-head{display:flex;justify-content:space-between;align-items:center;font-weight:700;margin-bottom:.4rem;font-size:.95rem}
+  .cal-head button{border:none;background:#eef2ff;border-radius:6px;padding:.15rem .6rem;cursor:pointer;font-size:.9rem}
+  .cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+  .cal-grid .cdow{text-align:center;font-size:.72rem;color:#64748b;padding:.1rem 0}
+  .cal-grid .cday{text-align:center;padding:.32rem 0;border-radius:5px;cursor:pointer;font-size:.86rem;user-select:none}
+  .cal-grid .cday:hover{background:#eef2ff}
+  .cal-grid .cday.inrange{background:#dbeafe}
+  .cal-grid .cday.sel{background:#4c7cf3;color:#fff;font-weight:700}
+  .cal-grid .cday.empty{cursor:default;background:none}
+  .cal-grid .cday.sun{color:#dc2626}.cal-grid .cday.sat{color:#2563eb}
+  /* データのない日＝グレーアウト（選択不可） */
+  .cal-grid .cday.nodata{color:#cbd5e1 !important;cursor:not-allowed;text-decoration:line-through;opacity:.6}
+  .cal-grid .cday.nodata:hover{background:none}
+  /* ABC_CAL_V1（2026-09-22）: データのある日の一覧を読み込み中・読めなかったときの一言 */
+  .cal-note{font-size:.76rem;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:.25rem .5rem;margin:0 0 .35rem}
+  .cal-foot{display:flex;justify-content:space-between;align-items:center;margin-top:.5rem;font-size:.82rem}
+  .filter-grid label{display:block;font-size:.8rem;color:var(--muted);margin-bottom:.16rem;font-weight:500}
+  .filter-grid select,.filter-grid input[type=date]{width:100%;padding:.4rem .5rem;border:1px solid #cbd5e0;border-radius:6px;font-size:.9rem;background:#fff}
+  /* 縦並びの絞り込み（①→②→③を上から）と 見るレベル欄 */
+  .filter-stack{display:flex;flex-direction:column;gap:.55rem;margin-top:.2rem}
+  .filter-stack>div{display:flex;flex-direction:column}
+  .filter-stack label{display:block;font-size:.82rem;color:var(--muted);margin-bottom:.16rem;font-weight:500}
+  .filter-stack select,.filter-stack input[type=date]{width:100%;padding:.45rem .55rem;border:1px solid #cbd5e0;border-radius:6px;font-size:.95rem;background:#fff}
+  /* ABC_CLS_MULTI_V1（2026-09-28 PO）: 中分類は今のプルダウンの見た目のまま。押すと一覧が出て、Ctrl・Shift＋クリックで複数選べる */
+  .msel{position:relative}
+  .msel>select{pointer-events:none}
+  .msel>.msel-hit{position:absolute;inset:0;width:100%;border:0;border-radius:6px;background:transparent;cursor:pointer;padding:0}
+  .msel>select:disabled+.msel-hit{cursor:not-allowed}
+  .msel>.msel-hit:focus-visible{outline:2px solid #93c5fd;outline-offset:1px}
+  .msel-pop{position:absolute;z-index:60;top:100%;left:0;right:0;margin-top:4px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 34px rgba(0,0,0,.22);padding:.3rem 0}
+  .msel-list{max-height:320px;overflow:auto}
+  .msel-row{display:flex;align-items:center;gap:.55rem;padding:.34rem .75rem;font-size:.95rem;cursor:pointer;user-select:none}
+  .msel-row:hover{background:#eef2ff}
+  /* ABC_CLS_MULTI_SIMPLE（2026-09-28 PO）: 選んだ行はグレーの網掛けだけ（✓ は付けない） */
+  .msel-row.on{background:#e5e7eb}
+  .msel-row.on:hover{background:#d9dce1}
+  .msel-row:focus-visible{outline:2px solid #93c5fd;outline-offset:-2px}
+  .msel-row .mk{width:1rem;flex:none;text-align:center;color:var(--brand);font-weight:700}
+  .msel-row.all{border-bottom:1px solid var(--line)}
+  .msel-row .sub{color:var(--muted);font-size:.8rem}
+  /* ABC_HIER_MULTI_V1（2026-09-28 PO）: 小分類・クラスも同じ一覧。上の段で2つ以上選んでいるときは、親ごとに見出しを付けて並べる */
+  .msel-grp{padding:.45rem .75rem .12rem;font-size:.78rem;font-weight:700;color:var(--muted);cursor:default;user-select:none}
+  .msel-foot{display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.4rem .75rem .1rem;margin-top:.2rem;border-top:1px solid var(--line);font-size:.8rem;color:var(--muted)}
+  .msel-foot .btn{padding:.2rem .7rem;font-size:.82rem;white-space:nowrap;flex:none}
+  .lvl-field{display:flex;flex-direction:column;flex:1 1 175px;min-width:160px}
+  .lvl-field label{font-size:.82rem;color:var(--muted);margin-bottom:.16rem;font-weight:500}
+  .lvl-field select{width:100%;padding:.45rem .55rem;border:1px solid #cbd5e0;border-radius:6px;font-size:.95rem;background:#fff}
+  .seg{display:inline-flex;border:1px solid #cbd5e0;border-radius:7px;overflow:hidden}
+  .seg button{padding:.4rem .8rem;border:none;background:#fff;cursor:pointer;font-size:.88rem;font-weight:600;color:var(--muted)}
+  .seg button.on{background:var(--grad);color:#fff}
+  .btn{display:inline-block;padding:.48rem 1.1rem;border-radius:8px;font-weight:600;cursor:pointer;border:none;font-size:.93rem;position:relative;overflow:hidden}
+  .btn-primary{background:var(--grad);color:#fff;box-shadow:0 4px 10px rgba(102,126,234,.35)}
+  .btn-ghost{background:#edf2f7;color:var(--ink)}
+  /* ボタン押下ギミック：全ボタン共通で「押した感」を出す（押下誤認の防止） */
+  button{transition:transform .07s ease, filter .1s ease, box-shadow .12s ease}
+  button:active{transform:scale(.95)}
+  .btn:active{transform:translateY(1px) scale(.97);filter:brightness(.93)}
+  .btn-primary:active{box-shadow:0 1px 5px rgba(102,126,234,.5)}
+  .seg button:active{transform:scale(.93)}
+  .period-btn:active{transform:scale(.99);filter:brightness(.96)}
+  /* クリック波紋（.btn） */
+  .btn .ripple{position:absolute;border-radius:50%;transform:scale(0);animation:ripple .55s ease-out;pointer-events:none;background:rgba(255,255,255,.55)}
+  .btn-ghost .ripple{background:rgba(71,85,105,.28)}
+  @keyframes ripple{to{transform:scale(3.2);opacity:0}}
+  .toolbar{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.4rem;align-items:flex-end}
+  .status-bar{font-size:.84rem;color:var(--muted);margin-top:.3rem;font-style:italic}
+  details.cfg{margin-bottom:.9rem}
+  details.cfg summary{cursor:pointer;font-weight:700;color:var(--brand);background:#eff6ff;border:1px solid #dbeafe;padding:.45rem .9rem;border-radius:8px;list-style:none}
+  details.cfg summary::-webkit-details-marker{display:none}
+  .cfg-body{background:#fff;border:1px solid var(--line);border-top:none;border-radius:0 0 12px 12px;padding:.9rem 1.2rem;box-shadow:0 10px 28px rgba(17,24,39,.08)}
+  .cfg-row{display:flex;flex-wrap:wrap;gap:.5rem 1.1rem;align-items:center;margin:.3rem 0;font-size:.86rem}
+  .cfg-row input[type=number]{width:62px;padding:.25rem .35rem;border:1px solid #cbd5e0;border-radius:5px;text-align:right;font-size:.86rem}
+  .progress-bar{height:6px;background:#e2e8f0;border-radius:3px;overflow:hidden;margin-top:.4rem}
+  .progress-bar .fill{height:100%;background:var(--grad);transition:width .3s}
+  /* メイン一覧：max-height は JS(syncMainHeight) がサイドの高さに合わせて設定。内部スクロール。 */
+  .tbl-wrap{min-height:460px;max-height:calc(100vh - 200px);overflow:auto;border:1px solid var(--line);border-radius:6px}
+  table{width:100%;border-collapse:collapse;font-size:1rem}
+  th,td{border:1px solid var(--line);padding:.4rem .6rem;text-align:left;vertical-align:middle}
+  th{background:#eff3fb;font-weight:700;position:sticky;top:0;z-index:1;font-size:.92rem;color:#1e3a8a}
+  td.num{text-align:right;font-variant-numeric:tabular-nums;font-size:1.02rem}
+  td.rate{text-align:right;font-variant-numeric:tabular-nums;font-weight:700;font-size:1.12rem}
+  td.rate .sub{display:block;font-size:.78rem;font-weight:400;color:#64748b}
+  td.big{font-weight:700;font-size:1.04rem}
+  td.wd,th.wd{min-width:42px;font-size:.88rem;padding:.35rem .35rem;color:#475569}
+  td.wd{cursor:pointer}
+  th.wd{color:var(--brand)}
+  /* Phase3: 曜日指数オーバーレイ（ふわっと疑似3D）。縦横2倍＋曜日別 ロス率/値引率/廃棄率 表 */
+  .wd-overlay{position:fixed;z-index:90;pointer-events:auto;cursor:grab;background:rgba(255,255,255,.98);border:1px solid #dbeafe;border-radius:16px;box-shadow:0 26px 60px rgba(17,24,39,.32);padding:.7rem .9rem;opacity:0;transform:translateY(8px) scale(.985);transition:opacity .16s ease,transform .16s ease}
+  .wd-overlay.show{opacity:1;transform:translateY(0) scale(1)}
+  .wd-overlay.dragging{cursor:grabbing;transition:none;box-shadow:0 30px 70px rgba(17,24,39,.42)}
+  .wd-overlay .wd-close{position:absolute;top:6px;right:8px;width:26px;height:26px;border:none;background:#eef2ff;color:#1e3a8a;border-radius:8px;font-size:1.05rem;font-weight:800;line-height:1;cursor:pointer;z-index:2}
+  .wd-overlay .wd-close:hover{background:#dbeafe}
+  .wd-overlay table.wdr{cursor:auto}
+  .wd-overlay .wt{font-size:1.15rem;font-weight:700;color:var(--ink);margin-bottom:.15rem;max-width:860px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .wd-overlay .wsub{font-size:.84rem;color:var(--muted);margin-bottom:.35rem}
+  .wd-overlay table.wdr{border-collapse:collapse;width:870px;table-layout:fixed;margin-top:.5rem;font-variant-numeric:tabular-nums}
+  .wd-overlay table.wdr th,.wd-overlay table.wdr td{border:1px solid #e6e8ee;padding:.28rem .5rem;text-align:right;font-size:.98rem;white-space:nowrap}
+  .wd-overlay table.wdr thead th{background:#eff3fb;color:#1e3a8a;text-align:center;font-weight:700}
+  .wd-overlay table.wdr tbody th{background:#f7f8fa;color:var(--muted);text-align:left;font-weight:600}
+  .wd-overlay table.wdr td.sat{color:#2563eb}.wd-overlay table.wdr td.sun{color:#dc2626}
+  .wd-overlay table.wdr .avg-col{border-left:2px solid #94a3b8;font-weight:700;background:#f1f5f9}
+  .wd-overlay table.wdr thead th.avg-col{background:#e2e8f0;color:#334155}
+  /* ABC区分別 売上構成ポップアップ（合計/小計の名称クリックで表示） */
+  .abc-pop{position:fixed;z-index:95;pointer-events:none;background:#fff;border:1px solid #dbeafe;border-radius:12px;box-shadow:0 22px 50px rgba(17,24,39,.30);padding:.6rem .75rem;opacity:0;transform:translateY(6px) scale(.985);transition:opacity .16s ease,transform .16s ease}
+  .abc-pop.show{opacity:1;transform:translateY(0) scale(1)}
+  .abc-pop .apt{font-size:.92rem;font-weight:700;color:var(--ink);margin-bottom:.35rem;max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .abc-pop table{border-collapse:collapse}
+  .abc-pop th,.abc-pop td{padding:.22rem .55rem;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:.86rem;border-bottom:1px solid #eef1f7}
+  .abc-pop thead th{color:var(--muted);font-weight:600;border-bottom:1px solid var(--line)}
+  .abc-pop td.k{text-align:center}
+  .abc-pop tfoot td{font-weight:700;border-top:2px solid #cbd5e0;border-bottom:none}
+  .abc-pop .desc{text-align:left;color:var(--muted);font-size:.78rem}
+  /* 合計/グループ小計の名称はクリックでABC構成を表示（ポインタ表示） */
+  tr.total-row td.big,tr.cls-head td.big{cursor:pointer}
+  tr.total-row td.big::after,tr.cls-head td.big::after{content:" ▾";font-size:.7em;color:#4338ca;opacity:.7}
+  tr.total-row td{background:#eef2ff;font-weight:700;border-top:2px solid #818cf8;border-bottom:2px solid #818cf8}
+  /* グループ別ABC：グループ小計行（クラス/部門）＝目立つ濃いインディゴ帯・太字・大きめ */
+  tr.cls-head td{background:#c7d2fe;color:#1e1b4b;font-weight:800;font-size:1rem;border-top:3px solid #4338ca;border-bottom:2px solid #818cf8;padding:.55rem .6rem}
+  tr.cls-head td.ch-rk{color:#4338ca;font-size:1.35rem;text-align:center}
+  tr.cls-head td.big{font-size:1.2rem;font-weight:800;color:#312e81;letter-spacing:.01em}
+  tr.cls-head .ch-sub{font-weight:600;color:#4338ca;font-size:.85rem;margin-left:.5rem}
+  tr.cls-head td.num{font-size:1.02rem}
+  tr.cls-head td.rate{font-size:1.06rem;font-weight:800}
+  tr.cls-head td.rate .sub{color:#312e81;font-weight:500}
+  /* 合計バナー（結果ヘッダに大きく表示） */
+  .total-banner{margin:0 0 .7rem;background:linear-gradient(135deg,#1f6feb 0%,#2563eb 100%);border-radius:12px;padding:.7rem .95rem;color:#fff;box-shadow:0 8px 22px rgba(31,111,235,.28)}
+  /* データなし表示（フリーズと誤認させない明確なパネル） */
+  .empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:3rem 1.5rem;text-align:center;color:#475569;background:#f8fafc;border:2px dashed #cbd5e1;border-radius:14px;margin:.4rem 0}
+  .empty-state .es-ico{font-size:3.4rem;margin-bottom:.5rem;line-height:1}
+  .empty-state .es-title{font-size:1.5rem;font-weight:800;color:#334155;margin-bottom:.5rem}
+  .empty-state .es-msg{font-size:1rem;line-height:1.75;max-width:660px}
+  .empty-state .es-hint{margin-top:1rem;font-size:.95rem;background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;border-radius:10px;padding:.55rem 1rem;line-height:1.6}
+  .total-banner .tb-head{font-size:1.02rem;font-weight:700;margin-bottom:.5rem;display:flex;align-items:baseline;gap:.55rem;flex-wrap:wrap}
+  .total-banner .tb-sub{font-size:.82rem;font-weight:500;opacity:.92}
+  .total-banner .tb-grid{display:flex;flex-wrap:wrap;gap:.55rem}
+  .total-banner .tb-tile{background:rgba(255,255,255,.16);border-radius:10px;padding:.45rem .85rem;min-width:108px;flex:1 1 auto}
+  .total-banner .tb-lbl{font-size:.78rem;opacity:.92;margin-bottom:.12rem}
+  .total-banner .tb-val{font-size:1.5rem;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+  .total-banner .tb-tile.tb-big{flex:1.5 1 auto;background:rgba(255,255,255,.96)}
+  .total-banner .tb-tile.tb-big .tb-lbl{color:#1e3a8a;opacity:1;font-weight:600}
+  .total-banner .tb-tile.tb-big .tb-val{font-size:2.1rem;color:#1e3a8a}
+  .total-banner .tb-tile.tb-big.hlRed .tb-val{color:#b91c1c}
+  .total-banner .tb-tile.tb-big.hlRed{background:#fee2e2}
+  .total-banner .tb-tile.tb-big.hlYellow .tb-val{color:#a16207}
+  .total-banner .tb-tile.tb-big.hlYellow{background:#fef9c3}
+  .total-banner .tb-tile.tb-big.hlBlue .tb-val{color:#1d4ed8}
+  .total-banner .tb-tile.tb-big.hlBlue{background:#dbeafe}
+  .total-banner .tb-bd{display:block;font-size:.7rem;font-weight:500;opacity:.85;margin-top:.15rem}
+  /* ABC表示トグル行 */
+  .abc-mode-row{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-top:.5rem}
+  .abc-mode-lbl{font-size:.82rem;color:var(--muted);font-weight:600}
+  .abc-mode-hint{font-size:.72rem;color:var(--muted)}
+  .abc-A{background:#dcfce7;color:#166534;font-weight:700;text-align:center;border-radius:3px;padding:.04rem .35rem;display:inline-block}
+  .abc-B{background:#fef3c7;color:#92400e;font-weight:700;text-align:center;border-radius:3px;padding:.04rem .35rem;display:inline-block}
+  .abc-C{background:#fee2e2;color:#991b1b;font-weight:700;text-align:center;border-radius:3px;padding:.04rem .35rem;display:inline-block}
+  /* ABC_CLS_RULES_V1（2026-09-25）: 判定から外す分類の印・表示しない分類の一言 */
+  .nr-tag{display:inline-block;padding:.02rem .35rem;border:1px solid #cbd5e1;border-radius:3px;background:#f1f5f9;color:#475569;font-size:.72rem;font-weight:700;white-space:nowrap}
+  .cls-rule-note{margin:.35rem 0 .25rem;padding:.35rem .6rem;border-radius:6px;background:#f8fafc;border:1px solid #e2e8f0;color:#475569;font-size:.78rem;line-height:1.55}
+  .abc-D{background:#e2e8f0;color:#475569;font-weight:700;text-align:center;border-radius:3px;padding:.04rem .35rem;display:inline-block}
+  /* 緊急対策バッジ（ロス率/値引率30%超） */
+  .emg-badge{display:inline-block;background:#dc2626;color:#fff;font-size:.66rem;font-weight:800;padding:.05rem .4rem;border-radius:6px;margin-left:.4rem;white-space:nowrap;vertical-align:middle;box-shadow:0 1px 3px rgba(220,38,38,.4)}
+  .legend{font-size:.76rem;color:var(--muted);margin-top:.5rem;display:flex;gap:.9rem;flex-wrap:wrap;align-items:center}
+  .legend span{display:inline-flex;align-items:center;gap:.25rem}
+  .sw{width:14px;height:14px;border-radius:3px;border:1px solid #cbd5e0;display:inline-block}
+  /* 結果ヘッダ（タイトル＋Excel/印刷ツール） */
+  .rank-head{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;margin-bottom:.4rem}
+  .rank-head h2{margin-bottom:0;border-bottom:none;padding-bottom:0}
+  .rank-tools{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+  .click-hint{font-size:.74rem;color:var(--muted)}
+  /* メイン一覧の検索ボックス（Ctrl+F 相当の常設UI） */
+  .tbl-search{display:flex;align-items:center;gap:.2rem;flex:1 1 260px;max-width:420px;min-width:220px;background:#fff;border:1.5px solid #93c5fd;border-radius:9px;padding:.15rem .4rem;box-shadow:0 1px 4px rgba(31,111,235,.12)}
+  .tbl-search:focus-within{border-color:var(--brand);box-shadow:0 0 0 3px rgba(31,111,235,.15)}
+  .tbl-search .ts-ico{font-size:.95rem;opacity:.8}
+  .tbl-search input{flex:1;border:none;outline:none;font-size:.95rem;padding:.25rem .2rem;background:transparent;min-width:60px}
+  .tbl-search .ts-count{font-size:.78rem;color:var(--muted);white-space:nowrap;min-width:0}
+  .tbl-search .ts-nav{border:none;background:#eef2ff;color:#1e3a8a;border-radius:6px;width:24px;height:24px;line-height:1;cursor:pointer;font-size:.8rem;font-weight:700;flex:none}
+  .tbl-search .ts-nav:hover{background:#dbeafe}
+  mark.hl-s{background:#fde047;color:#111827;border-radius:2px;padding:0 1px}
+  tr.search-hit td{box-shadow:inset 0 0 0 9999px rgba(253,224,71,.14)}
+  tr.search-cur td{box-shadow:inset 0 0 0 9999px rgba(250,204,21,.30)}
+  tr.search-cur td:first-child{border-left:3px solid #eab308}
+  @media print{ .tbl-search{display:none !important} mark.hl-s{background:none;color:inherit} tr.search-hit td,tr.search-cur td{box-shadow:none} }
+  .rank-btn{padding:.34rem .8rem;font-size:.85rem;border:1px solid #cbd5e0}
+  .rank-btn:hover{background:#e2e8f0}
+  /* 印刷：操作パネルを隠して一覧を全面・全行表示 */
+  /* ===== 印刷レイアウト（beforeprint で body へ .print-prep を付与。列幅固定で全セル1行化し、JS fitPrintCells が はみ出しセルだけ縮小） ===== */
+  .print-prep .side{display:none !important}
+  .print-prep .layout{display:block !important}
+  .print-prep .home-link,.print-prep #exportXlsBtn,.print-prep #printBtn,.print-prep .click-hint,.print-prep .rank-btn{display:none !important}
+  .print-prep header.page{margin-bottom:.3rem}
+  .print-prep header.page h1{font-size:1.25rem}
+  .print-prep .main .card{box-shadow:none;border:none;padding:0}
+  .print-prep .tbl-wrap{max-height:none !important;overflow:visible !important;border:none}
+  /* 2026-10-29 NAME_SPLIT_TABLE_V1: 商品名が店によって違う商品の一覧（画面の幅いっぱい）。
+     コード・名前・店数・日付は折り返さない。店の欄が残りの幅を全部使い、店名の途中では折り返さない（1行の高さを低く・行数を少なく） */
+  .print-prep #nameSplitPanel{display:none !important}
+  #nameSplitPanel{margin-bottom:1rem;border-color:#e3c46a;background:#fffdf5}
+  #nameSplitPanel .nsp-head{display:flex;align-items:center;gap:.4rem 1rem;flex-wrap:wrap;margin-bottom:.45rem}
+  #nameSplitPanel .nsp-title{font-size:1.05rem;font-weight:700;color:#7a5a00}
+  #nameSplitPanel .nsp-sub{font-size:.8rem;color:var(--muted)}
+  #nameSplitPanel .nsp-close{margin-left:auto;padding:.3rem .8rem;font-size:.85rem}
+  #nameSplitPanel .nsp-wrap{max-height:70vh;overflow:auto;border:1px solid #eadca8;border-radius:8px;background:#fff}
+  #nameSplitPanel table{border-collapse:collapse;width:100%;font-size:.82rem;line-height:1.45}
+  #nameSplitPanel th{position:sticky;top:0;z-index:1;background:#fbf1d0;color:#5c4400;text-align:left;font-weight:700;padding:5px 10px;border-bottom:1px solid #e3c46a;white-space:nowrap}
+  #nameSplitPanel td{padding:4px 10px;border-bottom:1px solid #f0e6c8;vertical-align:top;color:var(--ink)}
+  #nameSplitPanel td.c,#nameSplitPanel td.nm,#nameSplitPanel td.n,#nameSplitPanel td.d{white-space:nowrap}
+  #nameSplitPanel td.c{font-variant-numeric:tabular-nums;color:#334155}
+  #nameSplitPanel th.n,#nameSplitPanel td.n{text-align:right;font-variant-numeric:tabular-nums}
+  #nameSplitPanel td.st{width:100%}
+  #nameSplitPanel td.st span{white-space:nowrap}
+  #nameSplitPanel tr.g1 td{background:#fffaf0}
+  #nameSplitPanel tr.gs td{border-top:2px solid #e3c46a}
+  /* ABC_STICKY_V1（2026-09-18 PO）: スクロールしても一覧の見出し・検索窓・表の見出しを画面に残す（憲章 付則A-2）。
+     広い画面は一覧のカードごと画面に留め、狭い画面（縦積み）は見出し・検索窓の行だけを上端に留める。
+     表の枠の高さは syncMainHeight() が画面の高さから決める（左の操作欄の高さには合わせない）。 */
+  /* 広い画面の右の枠（.main）は、左の操作欄と同じ高さまで伸ばす。伸ばさないと枠が一覧のカードと同じ高さで終わり、
+     カードが留まる余地が無い（.layout が align-items:start のため・9/22 画面で確認）。 */
+  @media(min-width:1101px){ .main{align-self:stretch} #rankCard{position:sticky;top:.6rem} }
+  @media(max-width:1100px){ #rankCard .rank-head{position:sticky;top:0;z-index:5;background:#fff;padding:.35rem 0;box-shadow:0 3px 4px -3px rgba(15,23,42,.18)} }
+  .print-prep #rankCard,.print-prep #rankCard .rank-head{position:static !important;box-shadow:none !important}
+  @media print{ #rankCard,#rankCard .rank-head{position:static !important;box-shadow:none !important} }
+  /* 横A4印刷幅(約1040px)に固定＝画面測定値と印刷結果を一致させる */
+  .print-prep #tbl{table-layout:fixed;width:1040px;font-size:11px}
+  .print-prep #tbl thead th{white-space:normal;font-size:9px;line-height:1.1;vertical-align:middle;position:static}
+  /* 全セルを一律12pxの既定に（td.num/td.rate/td.big の個別サイズを上書き）→ はみ出すセルだけ JS で縮小 */
+  .print-prep #tbl tbody th,.print-prep #tbl tbody td{padding:1px 3px !important;line-height:1.2;white-space:nowrap;overflow:hidden;vertical-align:middle;font-size:12px}
+  .print-prep #tbl td.big{font-weight:600}
+  .print-prep tr.total-row td.big::after,.print-prep tr.cls-head td.big::after{content:none}
+  /* ② 率は1行：％と金額を横並び（インライン） */
+  .print-prep #tbl td.rate .sub{display:inline;margin-left:5px;font-size:.72em;color:#555}
+  .print-prep #tbl tr.cls-head td{position:static}
+  /* 列幅(px)：順位/区分を細く・商品名を広く・曜日7列を細く（合計=1014px≒1040） */
+  .print-prep #tbl th:nth-child(1),.print-prep #tbl td:nth-child(1){width:26px}
+  .print-prep #tbl th:nth-child(2),.print-prep #tbl td:nth-child(2){width:26px}
+  .print-prep #tbl th:nth-child(3),.print-prep #tbl td:nth-child(3){width:230px}
+  .print-prep #tbl th:nth-child(n+4):nth-child(-n+10),.print-prep #tbl td:nth-child(n+4):nth-child(-n+10){width:48px}
+  .print-prep #tbl th:nth-child(11),.print-prep #tbl td:nth-child(11){width:66px}
+  .print-prep #tbl th:nth-child(12),.print-prep #tbl td:nth-child(12){width:78px}
+  .print-prep #tbl th:nth-child(13),.print-prep #tbl td:nth-child(13),
+  .print-prep #tbl th:nth-child(14),.print-prep #tbl td:nth-child(14),
+  .print-prep #tbl th:nth-child(15),.print-prep #tbl td:nth-child(15){width:84px}
+  .print-prep #tbl tbody tr{page-break-inside:avoid}
+  .print-prep .total-banner{box-shadow:none;padding:.4rem .6rem;margin-bottom:.35rem}
+  .print-prep .total-banner .tb-val{font-size:1rem}
+  .print-prep .total-banner .tb-tile.tb-big .tb-val{font-size:1.2rem}
+  .print-prep .total-banner .tb-tile{padding:.25rem .5rem;min-width:0}
+  @media print{
+    @page{ size:landscape; margin:8mm; }
+    body{background:#fff !important;color:#000;padding:0}
+    *{-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important}
+    .side,#exportXlsBtn,#printBtn,.click-hint,.home-link{display:none !important}
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header class="page">
+    <h1>📊 単品ABC・ロス率分析</h1>
+    <p class="subtitle">エリア / 店舗 × 部門 / カテゴリ / クラス / 商品 のロス率・値引率・廃棄率を可視化<span id="dataFreshPill" style="display:inline-block;margin-left:.6rem;padding:2px 10px;border-radius:999px;background:#edf2f7;color:#2d3748;font-size:.78rem;font-weight:600;vertical-align:middle;">データ更新：—</span></p>
+    <a href="index.html" class="home-link">← モード選択（ホーム）に戻る</a>
+    <a href="manual.html#guide-abc" target="_blank" rel="noopener" class="home-link" style="margin-left:.5rem;">📘 ご利用ガイド</a>
+  </header>
+
+  <!-- 2026-10-29 NAME_SPLIT_TABLE_V1: 「商品名が店によって違う商品」の一覧を、左の狭い列ではなく画面の幅いっぱいに出す（PO 10/29）。
+       開くのは左のお知らせの「一覧を見る」から。画面を覆わない（下の分析画面を押し下げるだけ）・× で閉じる。 -->
+  <section class="card" id="nameSplitPanel" style="display:none"></section>
+
+  <div class="layout">
+  <aside class="side">
+
+  <section class="card">
+    <h2>🎛 抽出条件</h2>
+    <div class="fgroup">
+      <div class="fglabel">📍 範囲・期間</div>
+      <div class="filter-stack">
+        <div><label>集計範囲（エリア／店舗）</label><select id="scope"></select></div>
+        <div style="position:relative">
+          <label>期間（クリック→カレンダー）</label>
+          <button type="button" id="periodBtn" class="period-btn">— 〜 —</button>
+          <input type="hidden" id="dateFrom"><input type="hidden" id="dateTo">
+          <div id="calPop" class="cal-pop" style="display:none">
+            <div class="cal-head"><button type="button" id="calPrev">◀</button><span id="calTitle"></span><button type="button" id="calNext">▶</button></div>
+            <div id="calNote" class="cal-note" style="display:none"></div>
+            <div class="cal-grid" id="calGrid"></div>
+            <div class="cal-foot"><span id="calSel" style="color:var(--muted)"></span>
+              <span><button type="button" id="calClear" class="btn btn-ghost" style="padding:.25rem .6rem;font-size:.82rem">クリア</button>
+              <button type="button" id="calApply" class="btn btn-primary" style="padding:.25rem .7rem;font-size:.82rem">確定</button></span></div>
+            <div style="font-size:.72rem;color:var(--muted);margin-top:.3rem">ドラッグで範囲選択／Shift＋クリックで範囲拡張</div>
+          </div>
+        </div>
+        <div><label>集計</label><span class="seg" id="aggSeg">
+          <button data-agg="avg" class="on">1日平均</button>
+          <button data-agg="total">期間合計</button>
+        </span></div>
+      </div>
+    </div>
+    <div class="fgroup">
+      <div class="fglabel">🔎 絞り込み（部門 ▸ カテゴリ ▸ クラス）</div>
+      <div class="filter-stack">
+        <div><label>① 部門</label><select id="fDept"><option value="">（指定なし）</option></select></div>
+        <div><label>② カテゴリ</label><select id="fCat" disabled><option value="">（部門を先に）</option></select></div>
+        <div><label>③ クラス</label><select id="fClass" disabled><option value="">（カテゴリを先に）</option></select></div>
+      </div>
+    </div>
+    <div class="fgroup" style="border-bottom:none;margin-bottom:0">
+      <div class="fglabel">📊 見るレベル と 実行</div>
+      <div class="toolbar">
+        <div class="lvl-field"><label>見るレベル（絞り込みより1つ下〜）</label><select id="level"></select></div>
+        <button class="btn btn-primary" id="runBtn">▶ 分析を実行</button>
+        <button class="btn btn-ghost" id="resetBtn">リセット</button>
+      </div>
+      <div class="abc-mode-row">
+        <span class="abc-mode-lbl">ABC表示</span>
+        <span class="seg" id="abcModeSeg">
+          <button data-abc="normal" class="on">通常ABC</button>
+          <button data-abc="byclass">グループ別ABC</button>
+        </span>
+        <span id="abcGroupWrap" style="display:none">
+          <label for="abcGroupBy" style="margin-left:.6rem">まとめる単位</label>
+          <select id="abcGroupBy"></select>
+        </span>
+        <span class="abc-mode-hint">※グループ別＝選んだ段ごとにまとめて順位付け＋小計を表示</span>
+      </div>
+      <div class="status-bar" id="status">準備中…</div>
+      <!-- 2026-08-18: 旧形式データを含む期間の警告（受入条件E-④）。
+           改修前に生成された月のCSVは商品名を持たないため、同一コードの別商品が
+           1行に合算されたままになる。名前だけの問題ではなく数値が混ざるので、
+           無表示だと「正しく見えてしまう」＝必ず出す。 -->
+      <div id="legacyNote" style="display:none;margin-top:.5rem;padding:.55rem .7rem;border-radius:6px;
+           background:#4a3608;border:1px solid #8a6d1a;color:#ffd98a;font-size:.78rem;line-height:1.5"></div>
+      <!-- 2026-08-27: 廃棄データを手動補正した日を含む期間の告知（PO指示）。
+           元データの入力ミスを補正した事実を伏せると「いつの間にか値が変わっている」
+           状態になるため、該当日を含む期間を見たら必ず出す。 -->
+      <div id="wasteOverrideNote" style="display:none;margin-top:.5rem;padding:.55rem .7rem;border-radius:6px;
+           background:#0b3a4a;border:1px solid #1a6d8a;color:#8fd8ff;font-size:.78rem;line-height:1.5"></div>
+      <!-- 2026-10-14 WASTE_NO_POS_V1: 売上のデータが届いていない店×日の廃棄を、合計と率に入れていないことのお知らせ（PO 2026-10-14）。
+           選んでいる期間と集計範囲に入っているときだけ出す。× で閉じる。画面を覆う表示やダイアログは使わない（分析画面を止めない）。 -->
+      <div id="wasteExclNote" style="display:none;margin-top:.5rem;padding:.55rem .7rem;border-radius:6px;
+           background:#0b3a4a;border:1px solid #1a6d8a;color:#8fd8ff;font-size:.78rem;line-height:1.5"></div>
+      <!-- 2026-10-07 DATA_GAP_NOTICE_V1: 届いたデータの行が欠けている店×日のお知らせ（PO 案A）。
+           選んでいる期間と集計範囲に入っているときだけ出す。× で閉じる。画面を覆う表示やダイアログは使わない（分析画面を止めない）。 -->
+      <div id="dataGapNote" style="display:none;margin-top:.5rem;padding:.55rem .7rem;border-radius:6px;
+           background:#4a3608;border:1px solid #8a6d1a;color:#ffd98a;font-size:.78rem;line-height:1.5"></div>
+      <!-- 2026-09-14 NAME_SPLIT_NOTICE_V1: 商品名が店によって違う商品のお知らせ（PO 決定4）。
+           1行だけ・× で閉じる。画面を覆う表示やダイアログは使わない（分析画面を止めない）。 -->
+      <div id="nameSplitNote" style="display:none;margin-top:.5rem;padding:.55rem .7rem;border-radius:6px;
+           background:#4a3608;border:1px solid #8a6d1a;color:#ffd98a;font-size:.78rem;line-height:1.5"></div>
+      <!-- 2026-09-14 BLANK_NAME_NOTICE_V1: 商品名が届いていない商品のお知らせ（PO 決定・連絡先 生鮮惣菜課 三田）。
+           1行だけ・× で閉じる。画面を覆う表示やダイアログは使わない（分析画面を止めない）。 -->
+      <div id="blankNameNote" style="display:none;margin-top:.5rem;padding:.55rem .7rem;border-radius:6px;
+           background:#4a3608;border:1px solid #8a6d1a;color:#ffd98a;font-size:.78rem;line-height:1.5"></div>
+      <div class="progress-bar" id="prog" style="display:none"><div class="fill" id="progFill" style="width:0%"></div></div>
+      <p style="font-size:.74rem;color:var(--muted);margin-top:.4rem">※集計範囲と、店舗・部門ごとの中分類・小分類・クラスは、このPCに記憶します（次に開いたときも残ります）。期間とそのほかの選択は、この画面を閉じるまで記憶します。</p>
+    </div>
+  </section>
+
+  <details class="cfg" open>
+    <summary>⚙ 閾値設定（色分け／ABC区分。このPC内に 部門/中分類/小分類/クラス別で保持）</summary>
+    <div class="cfg-body">
+      <div class="cfg-row" id="thrModeRow">
+        <b>編集対象 →</b> <span id="thrEditLabel" style="color:var(--brand);font-weight:600">自分の設定を編集中</span>
+        <span style="color:var(--muted);font-size:.78rem">（通常はそのまま「自分の設定」を編集。このPCに保持）</span>
+        <button type="button" id="thrAdminBtn" class="btn btn-ghost" style="padding:.25rem .7rem;font-size:.82rem">🔧 管理者デフォルト設定…</button>
+      </div>
+      <div id="adminBanner" style="display:none;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:8px;padding:.45rem .7rem;font-size:.84rem;font-weight:600;margin:.1rem 0 .4rem">
+        ⚠ 管理者デフォルト編集中：ここで保存した値が、このPCの全ユーザーの既定になります。
+        <button type="button" id="thrAdminExit" class="btn btn-ghost" style="padding:.15rem .6rem;font-size:.8rem;margin-left:.5rem">編集を終了</button>
+      </div>
+      <div class="cfg-row">
+        <b>ABC区分（売上累積構成比）</b>
+        A ＝ 累積 <input type="number" id="abcA" value="80" min="1" max="99">% 以下 ／
+        B ＝ <input type="number" id="abcB" value="95" min="1" max="100">% 以下 ／ 残り C ／ 売上0＝D
+      </div>
+      <div class="cfg-row">
+        <b>ロス率・値引率の色</b>
+        🟦低め ＜ <input type="number" id="thrBlue" value="5" step="0.5">% ≦ ⬜正常 ＜
+        <input type="number" id="thrYellow" value="15" step="0.5">% ≦ 🟨注意 ＜
+        <input type="number" id="thrRed" value="20" step="0.5">% ≦ 🟥高め
+      </div>
+      <div class="cfg-row">
+        <b>廃棄率の色</b>
+        🟦 ＜ <input type="number" id="wThrBlue" value="0" step="0.1">% ≦ ⬜ ＜
+        <input type="number" id="wThrYellow" value="1" step="0.1">% ≦ 🟨 ＜
+        <input type="number" id="wThrRed" value="2" step="0.1">% ≦ 🟥
+      </div>
+      <div class="cfg-row" id="thrSaveRow">
+        <b>保存先 →</b> <span id="thrTargetLabel" style="color:var(--brand);font-weight:600">全体の既定</span>
+        上の閾値を <button type="button" id="thrSaveBtn" class="btn btn-primary" style="padding:.25rem .7rem;font-size:.82rem">この保存先に保存</button>
+        <button type="button" id="thrClearBtn" class="btn btn-ghost" style="padding:.25rem .6rem;font-size:.82rem">個別保存を全消去</button>
+        <span style="color:var(--muted);font-size:.78rem">（部門/中分類/小分類/クラスを1つに絞り込むと、その単位に保存。未絞り込み＝全体の既定。クラス▸小分類▸中分類▸部門▸既定 の順で適用）</span>
+      </div>
+      <div class="cfg-row" id="thrList" style="font-size:.8rem"></div>
+    </div>
+  </details>
+
+  </aside>
+  <main class="main">
+
+  <section class="card" id="rankCard" style="display:none">
+    <div class="rank-head">
+      <h2 id="rankTitle">📋 一覧</h2>
+      <div class="tbl-search" id="tblSearchBox">
+        <span class="ts-ico">🔍</span>
+        <input id="tblSearch" type="search" placeholder="名称を検索（ひらがな・カタカナ・ローマ字・読みでも）" autocomplete="off">
+        <span id="tblSearchCount" class="ts-count"></span>
+        <button type="button" id="tblSearchPrev" class="ts-nav" title="前の一致へ">▲</button>
+        <button type="button" id="tblSearchNext" class="ts-nav" title="次の一致へ">▼</button>
+        <button type="button" id="tblSearchClear" class="ts-nav" title="クリア">×</button>
+      </div>
+      <div class="rank-tools">
+        <span class="click-hint">💡 曜日の数量セルをクリック→曜日指標</span>
+        <button type="button" id="exportXlsBtn" class="btn btn-ghost rank-btn">📥 Excel出力</button>
+        <button type="button" id="printBtn" class="btn btn-ghost rank-btn">🖨 印刷</button>
+      </div>
+    </div>
+    <div id="totalBanner" class="total-banner" style="display:none"></div>
+    <div id="clsRuleNote" class="cls-rule-note" style="display:none"></div>
+    <div id="emptyState" class="empty-state" style="display:none"></div>
+    <div class="tbl-wrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+    <div class="legend">
+      <span><span class="sw" style="background:var(--hl-blue)"></span>低め＝チャンスロス懸念</span>
+      <span><span class="sw" style="background:#fff"></span>正常</span>
+      <span><span class="sw" style="background:var(--hl-yellow)"></span>上昇注意</span>
+      <span><span class="sw" style="background:var(--hl-red)"></span>高め＝販売方法見直し/入替検討</span>
+      <span><span class="sw" style="background:#fca5a5"></span><span class="emg-badge" style="margin-right:.3rem">🚨販促方法要検討</span>ロス率/値引率30%超＝緊急</span>
+      <span>｜区分 <span class="abc-A">A</span><span class="abc-B">B</span><span class="abc-C">C</span><span class="abc-D">D</span></span>
+      <span><span class="nr-tag">対象外</span>＝ABC の判定と色から外す分類（合計には含む）</span>
+    </div>
+  </section>
+
+  </main>
+  </div>
+</div>
+
+<div id="wdOverlay" class="wd-overlay" style="display:none"></div>
+<div id="abcPop" class="abc-pop" style="display:none"></div>
+
+<script>
+/* ===== 分類階層エンジン（S4 4段化・2026-08-28 埋め込み）=====
+   正本: E:\_runners\class_hier.js ／ 検証: test_class_hier.js / test_s4_preview_render.js
+   この時点では**定義のみ**。既存の3段処理は一切変更していない。
+   新列(cls2_code)が無いCSVでは detectSchema が旧3段を返すため、
+   配線後も本番の現行exportでは従来どおり動く（受入 S4-4）。 */
+/* 分類階層エンジン（2026-08-28 / S4 UI 4段化の中核）
+ *
+ * 【なぜ独立させたか】
+ *   4段化は 6モードのUIに散らばる階層処理を書き換える作業になる。
+ *   各ファイルで書き直すと必ず食い違うので、**1つのエンジンを作って全モードに配る**。
+ *   まずここを Node で単体検証し、緑になってから本番HTMLへ埋め込む。
+ *
+ * 【設計の要（これを外すと必ず壊れる）】
+ *   分類コードは**親パスとセットでしか意味を持たない**。
+ *     cls4='1' は 青果/野菜 の下では「サラダ類」、精肉/牛肉 の下では「和牛」、
+ *     日配の下では「冷凍食品」（実測30種以上）。
+ *   ⇒ ノードのキーも名称の辞書も、必ず**フルパス**（'10|11|1|90'）で持つ。
+ *      単一コードをキーにした瞬間、後勝ちで上書きされ 30種が1つに潰れる。
+ *      （timeband_ui の CAT_MAP / CLS_MAP が現にこの形）
+ *
+ * 【新旧どちらのCSVでも動く】
+ *   本番のexportは 9/9 まで旧3段（department / category / class）のまま。
+ *   新列（cls2_code…）が**在れば4段、無ければ従来どおり3段**として動く。
+ *   これにより S4-4「本番3モードの既存機能に退行がない」を満たす。
  */
-const T_NAMES = {
-  store:"t_store_master", item:"t_item_master",
-  wasteOv:"t_waste_overrides",        // 2026-08-27: 廃棄の手動補正の内容。該当日を見ている人に「補正済み」と伝えるため。
-  clsRules:"t_class_display_rules",   // ABC_CLS_RULES_V1（2026-09-25・PO ゲート2 9/18）: 分類の表示の決まり（HQ 管理の表1か所）
-  clsActive:"t_class_active",         // 取引のあった中分類の一覧
-  dataGap:"t_data_gap_notice", wasteEx:"t_waste_excluded", nameSplit:"t_item_name_split",
-  days:"days"                         // カレンダー: 日 → その日に数のある店
-};
-const B_ITEM_S   = (st, dept, ym)=> `item_s${st}_d${dept}_${ym}`;
-const B_ITEM_ALL = (dept, ym)=> `item_all_d${dept}_${ym}`;
-const B_LOSS_S   = (st, ym)=> `loss_s${st}_${ym}`;
-const B_LOSS_ALL = (ym)=> `loss_all_${ym}`;
-const B_WASTE    = (ym)=> `waste_${ym}`;
+(function (root) {
+  "use strict";
+
+  // 旧スキーマ: 部門 → カテゴリ → クラス
+  var SCHEMA_OLD = {
+    id: "old3",
+    filterField: null,
+    levels: [
+      { key: "dept", label: "部門", code: "department", name: null },
+      { key: "cat", label: "カテゴリ", code: "category", name: null },
+      { key: "class", label: "クラス", code: "class", name: null }
+    ]
+  };
+
+  // 新スキーマ: 分類1（フィルタ）＋ 部門 → 中分類 → 小分類 → クラス
+  var SCHEMA_NEW = {
+    id: "new4",
+    filterField: { key: "cls1", label: "分類1", code: "cls1_code", name: "cls1_name" },
+    levels: [
+      { key: "cls2", label: "部門", code: "cls2_code", name: "cls2_name" },
+      { key: "cls3", label: "中分類", code: "cls3_code", name: "cls3_name" },
+      { key: "cls4", label: "小分類", code: "cls4_code", name: "cls4_name" },
+      { key: "cls5", label: "クラス", code: "cls5_code", name: "cls5_name" }
+    ]
+  };
+
+  var UNCLASSIFIED = "（未分類）";
+
+  function norm(v) { return v == null ? "" : String(v).trim(); }
+
+  /** CSVの1行（またはヘッダ配列）から、どちらのスキーマかを判定する。 */
+  function detectSchema(headerOrRow) {
+    var has = Array.isArray(headerOrRow)
+      ? function (k) { return headerOrRow.indexOf(k) >= 0; }
+      : function (k) { return Object.prototype.hasOwnProperty.call(headerOrRow, k); };
+    return has("cls2_code") ? SCHEMA_NEW : SCHEMA_OLD;
+  }
+
+  /**
+   * 階層の器。
+   *   add(row) を行数ぶん呼ぶと、パスごとの名称と親子関係が育つ。
+   *   キーは必ずフルパス。単一コードでは引けない（引けてはいけない）。
+   */
+  function Hierarchy(schema) {
+    this.schema = schema;
+    this.nameByPath = Object.create(null);   // 'depth path' -> 名称
+    this.childrenOf = Object.create(null);   // 親パス -> {子コード: true}
+    this.filterValues = Object.create(null); // 分類1コード -> 名称
+  }
+
+  /** 行から各段のコードを取り出す。空になった段より下は存在しない（浅い商品）。 */
+  Hierarchy.prototype.codesOf = function (row) {
+    var out = [];
+    for (var i = 0; i < this.schema.levels.length; i++) {
+      var c = norm(row[this.schema.levels[i].code]);
+      if (c === "") break;
+      out.push(c);
+    }
+    return out;
+  };
+
+  Hierarchy.prototype.filterOf = function (row) {
+    var f = this.schema.filterField;
+    return f ? norm(row[f.code]) : "";
+  };
+
+  /** パス配列 -> キー文字列。**この関数以外でキーを作らないこと。** */
+  Hierarchy.prototype.pathKey = function (codes, depth) {
+    var d = depth == null ? codes.length : depth;
+    return codes.slice(0, d).join("|");
+  };
+
+  Hierarchy.prototype.add = function (row) {
+    var codes = this.codesOf(row);
+    for (var d = 1; d <= codes.length; d++) {
+      var key = d + " " + this.pathKey(codes, d);
+      var lv = this.schema.levels[d - 1];
+      var nm = lv.name ? norm(row[lv.name]) : "";
+      // 名称は「先に入った非空を採る」。サーバ側で正規名称に解決済みのため、
+      // ここで多数決や上書きをする必要は無い（＝クライアントで名称が揺れない）。
+      if (nm && !this.nameByPath[key]) this.nameByPath[key] = nm;
+      var parent = (d - 1) + " " + this.pathKey(codes, d - 1);
+      (this.childrenOf[parent] || (this.childrenOf[parent] = Object.create(null)))[codes[d - 1]] = true;
+    }
+    var f = this.schema.filterField;
+    if (f) {
+      var fc = norm(row[f.code]);
+      if (fc) this.filterValues[fc] = norm(row[f.name]) || fc;
+    }
+    return codes;
+  };
+
+  /** 表示名。**depth と フルパスの両方**を渡すこと。コード単体では引けない。 */
+  Hierarchy.prototype.nameAt = function (codes, depth) {
+    if (!codes.length || depth < 1) return "";
+    if (depth > codes.length) return "";
+    var nm = this.nameByPath[depth + " " + this.pathKey(codes, depth)];
+    if (nm) return nm;
+    // 名称が無い＝新旧どちらでも起こりうる（旧CSVは名称列を持たない）。
+    // コードをそのまま出す。**別の段の名称で埋めない**（取り違えの元）。
+    return this.schema.levels[depth - 1].label + codes[depth - 1];
+  };
+
+  /** パンくず用。上位から順に [{depth,label,code,name}] を返す。 */
+  Hierarchy.prototype.trail = function (codes) {
+    var out = [];
+    for (var d = 1; d <= codes.length; d++) {
+      out.push({
+        depth: d,
+        label: this.schema.levels[d - 1].label,
+        code: codes[d - 1],
+        path: this.pathKey(codes, d),
+        name: this.nameAt(codes, d)
+      });
+    }
+    return out;
+  };
+
+  /** ある親パスの直下の子コード一覧（ドリルダウンの選択肢）。 */
+  Hierarchy.prototype.childrenAt = function (codes, depth) {
+    var parent = depth + " " + this.pathKey(codes, depth);
+    var set = this.childrenOf[parent];
+    if (!set) return [];
+    var self = this;
+    return Object.keys(set).sort(cmpCode).map(function (c) {
+      var p = codes.slice(0, depth).concat([c]);
+      return { code: c, path: self.pathKey(p, depth + 1), name: self.nameAt(p, depth + 1) };
+    });
+  };
+
+  /** コードの並び順。数値なら数値順、そうでなければ文字順（新体系の英数字混在に備える）。 */
+  function cmpCode(a, b) {
+    var na = Number(a), nb = Number(b);
+    var oka = a !== "" && isFinite(na), okb = b !== "" && isFinite(nb);
+    if (oka && okb) return na - nb;
+    if (oka) return -1;
+    if (okb) return 1;
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+
+  /**
+   * 絞り込み判定。
+   *   flt.path : 上位から順のコード配列（[] なら全件）
+   *   flt.cls1 : 分類1（SM / SM外 / 経費）。**階層ではなくフィルタ**
+   */
+  Hierarchy.prototype.pass = function (row, flt) {
+    if (!flt) return true;
+    if (flt.cls1 && this.filterOf(row) !== flt.cls1) return false;
+    var want = flt.path || [];
+    if (!want.length) return true;
+    var codes = this.codesOf(row);
+    for (var i = 0; i < want.length; i++) {
+      if (!want[i]) continue;
+      if (codes[i] !== want[i]) return false;
+    }
+    return true;
+  };
+
+  /**
+   * 集計キーと表示名。level は 1..N（1=最上位）。
+   * 段が足りない行（浅い商品・未分類）は**落とさず**「（未分類）」として残す。
+   * 集計から黙って消すと、合計が合わない原因が誰にも分からなくなる（受入条件 S4-6）。
+   */
+  Hierarchy.prototype.groupOf = function (row, level) {
+    var codes = this.codesOf(row);
+    if (codes.length < level) {
+      var shallow = this.pathKey(codes, codes.length);
+      return {
+        key: level + " " + shallow + "|" + UNCLASSIFIED,
+        name: UNCLASSIFIED,
+        codes: codes,
+        unclassified: true
+      };
+    }
+    return {
+      key: level + " " + this.pathKey(codes, level),
+      name: this.nameAt(codes, level),
+      codes: codes.slice(0, level),
+      unclassified: false
+    };
+  };
+
+  /**
+   * 集計。**画面と単体テストで同じコードを通す**ためにここへ置く。
+   *   HTML側に集計を書くと Node で検証できず、目視に頼ることになる。
+   *
+   *   opts.cls1  : 分類1フィルタ（''で全件）
+   *   opts.path  : 上位から順のコード配列（[]で最上位）
+   *   opts.amt/qty: 金額・数量のフィールド名
+   *   opts.abcA/abcB: ABCの累積構成比しきい値（既定 0.80 / 0.95）
+   *
+   * 返り値の rows は売上降順。**未分類も1グループとして必ず含める**（S4-6）。
+   */
+  Hierarchy.prototype.aggregate = function (rows, opts) {
+    opts = opts || {};
+    var level = (opts.path || []).length + 1;
+    var isItem = level > this.schema.levels.length;
+    var amtF = opts.amt || "sales_amt", qtyF = opts.qty || "sales_qty";
+    var itemF = opts.item || "item_code", nameF = opts.itemName || "item_name";
+    var flt = { cls1: opts.cls1 || "", path: opts.path || [] };
+    var map = Object.create(null), order = [];
+    var total = 0, tiers = Object.create(null);
+    // 分類1フィルタを掛けると、**分類1そのものが空の行**（未分類）は落ちる。
+    // 黙って落とすと合計が合わなくなり、原因が誰にも分からない。
+    // 落とした分は数えて返し、画面に注記として出す（既存ABCの「分類不明」注記と同じ考え方）。
+    var dropped = { n: 0, amt: 0 };
+
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (!this.pass(r, flt)) {
+        if (flt.cls1 && this.filterOf(r) === "") {
+          dropped.n++;
+          dropped.amt += parseFloat(r[amtF]) || 0;
+        }
+        continue;
+      }
+      var amt = parseFloat(r[amtF]) || 0, qty = parseFloat(r[qtyF]) || 0;
+      total += amt;
+      var t = norm(r.resolve_tier);
+      if (t) tiers[t] = (tiers[t] || 0) + 1;
+
+      var key, name, uncl = false, code = null;
+      if (isItem) {
+        key = "I:" + norm(r[itemF]);
+        name = norm(r[nameF]) || norm(r[itemF]);
+      } else {
+        var g = this.groupOf(r, level);
+        key = g.key; name = g.name; uncl = g.unclassified;
+        if (!uncl) code = g.codes[level - 1];
+      }
+      var row = map[key];
+      if (!row) {
+        row = map[key] = { key: key, name: name, code: code, unclassified: uncl,
+                           amt: 0, qty: 0, n: 0, tiers: Object.create(null) };
+        order.push(row);
+      }
+      row.amt += amt; row.qty += qty; row.n++;
+      if (t) row.tiers[t] = (row.tiers[t] || 0) + 1;
+    }
+
+    order.sort(function (a, b) { return b.amt - a.amt; });
+    var A = opts.abcA == null ? 0.80 : opts.abcA;
+    var B = opts.abcB == null ? 0.95 : opts.abcB;
+    var cum = 0;
+    for (var j = 0; j < order.length; j++) {
+      cum += order[j].amt;
+      order[j].share = total > 0 ? order[j].amt / total : 0;
+      order[j].cum = total > 0 ? cum / total : 0;
+      order[j].abc = order[j].cum <= A ? "A" : order[j].cum <= B ? "B" : "C";
+    }
+    return {
+      level: level, isItem: isItem,
+      levelLabel: isItem ? "商品" : this.levelLabel(level),
+      rows: order, total: total, tiers: tiers, dropped: dropped
+    };
+  };
+
+  Hierarchy.prototype.levelLabel = function (level) {
+    var lv = this.schema.levels[level - 1];
+    return lv ? lv.label : String(level);
+  };
+
+  Hierarchy.prototype.depth = function () { return this.schema.levels.length; };
+
+  var api = {
+    SCHEMA_OLD: SCHEMA_OLD,
+    SCHEMA_NEW: SCHEMA_NEW,
+    UNCLASSIFIED: UNCLASSIFIED,
+    detectSchema: detectSchema,
+    Hierarchy: Hierarchy,
+    cmpCode: cmpCode
+  };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.ClassHier = api;
+})(typeof window !== "undefined" ? window : globalThis);
+
+</script>
+<script>
+"use strict";
+const EXPORT_BASE = "../../data/out/export";
+const STORE_CSV  = `${EXPORT_BASE}/store_master_latest.csv`;
+const ITEM_CSV   = `${EXPORT_BASE}/item_master_latest.csv`;
+const MANIFEST   = `${EXPORT_BASE}/manifest.json`;
+// 2026-08-27: 廃棄の手動補正の内容。該当日を見ている人に「補正済み」と伝えるため。
+const WASTE_OV   = `${EXPORT_BASE}/waste_overrides_latest.csv`;
+// ABC_CLS_RULES_V1（2026-09-25・PO ゲート2 9/18）: 分類の表示の決まり（HQ 管理の表1か所）と、取引のあった中分類の一覧
+const CLS_RULES_CSV  = `${EXPORT_BASE}/class_display_rules_latest.csv`;
+const CLS_ACTIVE_CSV = `${EXPORT_BASE}/class_active_latest.csv`;
+const LOSS_ALL   = `${EXPORT_BASE}/v_daily_loss_ui_latest.csv`;                          // 全店（※売上は直近30日カットオフ）
+const LOSS_STORE_CSV = (sc)=> `${EXPORT_BASE}/v_daily_loss_ui_store_${sc}_latest.csv`;   // 店舗別 全期間（13ヶ月・カットオフなし）
+const WASTE_STORE_CSV = (sc)=> `${EXPORT_BASE}/v_daily_waste_item_store_${sc}_latest.csv`;
+const WASTE_ALL = `${EXPORT_BASE}/v_daily_waste_item_latest.csv`; // 全店廃棄（item_code有・部門逆引き用）
 
 // エリア定義（timeband 総合分析と同一）: 首都圏=1G,2G / 北関東=JAF,4G
 const REGION_OF = { "1G":"首都圏", "2G":"首都圏", "JAF":"北関東", "4G":"北関東" };
 const AREA_ORDER = ["1G","2G","JAF","4G"];
 
 const state = { sel:{},   // ABC_HIER_MULTI_V1: 段ごとに選んでいるもの { 段: [キー…] }（空＝すべて）。state.clsSel は sel[1]（中分類）の別名
-  stores:{}, items:{}, wasteOv:[], agg:"avg", result:null,
+  stores:{}, items:{}, manifest:null, lossAll:null, wasteOv:[], agg:"avg", result:null,
                 deptName:{}, catName:{}, clsName:{},
                 thr:{}, thrAdmin:{}, thrMode:"user", adminEditing:false, _ready:false, abcMode:"normal",
-                abcGroupDepth:null };   // ABC_GROUPBY_V1: まとめる段（1起点の段数）。null=既定＝1つ上の段
+                abcGroupDepth:null,   // ABC_GROUPBY_V1: まとめる段（1起点の段数）。null=既定＝1つ上の段
+                lossStoreCache:new Map() };   // 店舗別 全期間loss_ui のキャッシュ（少店舗時のみ・LRU上限3）
 Object.defineProperty(state, "clsSel", { get(){ return state.sel[1]||[]; }, set(v){ state.sel[1]=v; } });   // ABC_HIER_MULTI_V1: V1 の名前のまま読める
 // 組込み既定の閾値（管理者デフォルト・自分の設定とも未設定時のフォールバック）
 const THR_BUILTIN = { lb:5, ly:15, lr:20, wb:0, wy:1, wr:2 };
@@ -71,46 +852,30 @@ function groupDeptCat(g, level){
   return {dept:(g.dept||_p[0]||""), cat:(g.cat||_p[1]||"")};
 }
 
-// parseCsv・normCode・canonItem・nsSplitByDept は pos_lib.js（裏の作業役と同じ物）。
-// 3けた区切り: toLocaleString を何千回も呼ばない（呼ぶたびに書式の部品を作り直して重い）。前と同じ字になる書式を1つずつ作って使い回す
-const _nf0 = new Intl.NumberFormat("ja-JP");
-const _nf1 = new Intl.NumberFormat("ja-JP", { minimumFractionDigits:1, maximumFractionDigits:1 });
-function fmtJPY(n){ if(!isFinite(n)) return "-"; return _nf0.format(Math.round(n)); }
-function fmtInt(n){ if(!isFinite(n)) return "-"; return _nf0.format(Math.round(n)); }
+function _unq(v){ return (v && v.charCodeAt(0)===34) ? v.replace(/^"+|"+$/g,"") : v; } // 前後の二重引用符を除去
+function parseCsv(text){
+  const lines = text.split(/\r?\n/);
+  if(lines.length<2) return [];
+  const head = lines[0].split(",").map(_unq);
+  const out = [];
+  for(let i=1;i<lines.length;i++){
+    if(!lines[i]) continue;
+    const v = lines[i].split(",");
+    const o = {};
+    for(let k=0;k<head.length;k++) o[head[k]] = _unq(v[k]);
+    out.push(o);
+  }
+  return out;
+}
+function _bust(url){ return url + (url.includes("?")?"&":"?") + "_=" + Date.now(); }
+async function fetchCsv(url){ const r=await fetch(_bust(url),{cache:"no-cache"}); if(!r.ok) throw new Error(`fetch ${url}: ${r.status}`); return parseCsv(await r.text()); }
+async function fetchJson(url){ const r=await fetch(_bust(url),{cache:"no-cache"}); if(!r.ok) throw new Error(`fetch ${url}: ${r.status}`); return r.json(); }
+function normCode(c){ return String(c==null?"":c).trim(); }
+function canonItem(c){ let s=normCode(c).replace(/^0+/,""); return s||"0"; } // 先頭ゼロ除去で正規化（廃棄12桁⇔マスタ13桁の桁ズレ吸収）
+function fmtJPY(n){ if(!isFinite(n)) return "-"; return Math.round(n).toLocaleString("ja-JP"); }
+function fmtInt(n){ if(!isFinite(n)) return "-"; return Math.round(n).toLocaleString("ja-JP"); }
 // 数量表示：合計モードは整数（1パック単位）。平均モードは小数第1位（3個÷20日=0.15等が0で消えないように）。
-function fmtQ(n){ if(!isFinite(n)) return "—"; return state.agg==="avg" ? _nf1.format(n) : _nf0.format(Math.round(n)); }
-
-/* ===== 画面の部品: 要素を作る（字は textContent・属性は setAttribute。HTML として読まない） ===== */
-function h(tag, attrs, ...kids){
-  const e=document.createElement(tag);
-  if(attrs) for(const k in attrs){
-    const v=attrs[k]; if(v==null || v===false) continue;
-    if(k==="class") e.className=v;
-    else if(k==="style") e.style.cssText=v;
-    else if(k==="text") e.textContent=v;
-    else if(k==="dataset") Object.assign(e.dataset, v);
-    else if(k.slice(0,2)==="on" && typeof v==="function") e.addEventListener(k.slice(2), v);
-    else e.setAttribute(k, v===true ? "" : String(v));
-  }
-  _kids(e, kids);
-  return e;
-}
-function _kids(e, kids){
-  for(const c of kids){
-    if(c==null || c===false) continue;
-    if(Array.isArray(c)){ _kids(e, c); continue; }
-    e.appendChild((c instanceof Node) ? c : document.createTextNode(String(c)));
-  }
-}
-const SVG_NS="http://www.w3.org/2000/svg";
-function sv(tag, attrs, ...kids){
-  const e=document.createElementNS(SVG_NS, tag);
-  if(attrs) for(const k in attrs){ const v=attrs[k]; if(v==null) continue; if(k==="text") e.textContent=v; else e.setAttribute(k, String(v)); }
-  _kids(e, kids);
-  return e;
-}
-// 見出しの字（固定の字）＋値（外から来た字）を並べる短い道具
-function bold(t){ return h("b", null, t); }
+function fmtQ(n){ if(!isFinite(n)) return "—"; return state.agg==="avg" ? n.toLocaleString("ja-JP",{minimumFractionDigits:1,maximumFractionDigits:1}) : Math.round(n).toLocaleString("ja-JP"); }
 function fmtPct(n){ if(!isFinite(n)) return "—"; return (n*100).toFixed(1)+"%"; }
 function setStatus(t){ document.getElementById("status").textContent = t; }
 function setProg(p){ const f=document.getElementById("progFill"); document.getElementById("prog").style.display = (p>=0&&p<100)?"":"none"; f.style.width=(p<0?0:p>100?100:p)+"%"; }
@@ -135,25 +900,17 @@ function toKey(isoDate){ return isoDate.replace(/-/g,""); } // YYYY-MM-DD -> YYY
         }
       } catch (e) { /* 表示だけの機能なので、失敗しても本体を止めない */ }
     }
-// 表（t_*）と days を1回の読み口でまとめて読む（控えにあれば窓口を呼ばない）。店・商品の表が無ければ止める
-async function loadTables(){
-  const r = await PosReader.fetchMany(Object.values(T_NAMES));
-  const tx = (k)=> r.text.get(T_NAMES[k]);
-  if(tx("store")==null || tx("item")==null) throw Object.assign(new Error("店・商品の表が届いていません。担当者にお知らせください。"), { pos:true });
-  return tx;
-}
 async function init(){
-  setStatus("表を読み込み中…");
-  const tx = await loadTables();
-  const stores = parseCsv(tx("store")), items = parseCsv(tx("item"));
-  // 小さい一覧。無くても本体は動かす（告知が出ないだけ）。
-  state.wasteOv = parseCsv(tx("wasteOv")||"");
-  state.dataGap = parseCsv(tx("dataGap")||"");    // DATA_GAP_NOTICE_V1
-  state.wasteEx = parseCsv(tx("wasteEx")||"");    // WASTE_NO_POS_V1
+  setStatus("マスタ・manifest 読込中…");
+  const [stores, items, mf] = await Promise.all([fetchCsv(STORE_CSV), fetchCsv(ITEM_CSV), fetchJson(MANIFEST)]);
+  state.manifest = mf;
+  // 補正一覧は小さいので毎回取り直す。失敗しても本体は動かす（告知が出ないだけ）。
+  try{ state.wasteOv = await fetchCsv(WASTE_OV); }catch(e){ state.wasteOv = []; console.warn("waste_overrides", e.message); }
+  try{ state.dataGap = await fetchCsv(DATA_GAP_CSV); }catch(e){ state.dataGap = []; }   // DATA_GAP_NOTICE_V1: 小さい一覧。無くても本体は動かす
+  try{ state.wasteEx = await fetchCsv(WASTE_EXCL_CSV); }catch(e){ state.wasteEx = []; }   // WASTE_NO_POS_V1: 小さい一覧。無くても本体は動かす
   // NAME_SPLIT_DEPT_V1: 商品名のお知らせは部門で分けるので、商品マスタを読んだ後（下の restoreFilters の後）で読む
-  loadClsRules(tx("clsRules"));  // ABC_CLS_RULES_V1: 1KB。読めなければ state.clsRules=null＝今までどおり
-  const meta = PosReader.meta() || {};
-  _renderDataFresh(meta.source_generated_at || meta.generated_at);   // 2026-08-22: 鮮度表示（表示のみ）。配信の作られた時刻
+  await loadClsRules();  // ABC_CLS_RULES_V1: 1KB。読めなければ state.clsRules=null＝今までどおり
+  _renderDataFresh(mf && mf.generated_at);   // 2026-08-22: 鮮度表示（表示のみ）
   // 店舗マスタ
   for(const s of stores) state.stores[normCode(s.store_code)] = { code:normCode(s.store_code), name:s.store_name, area:normCode(s.area_code) };
   // 商品マスタ → 名称マップ＋階層マップ（部門▸カテゴリ▸クラス）＋正規化逆引き
@@ -189,24 +946,25 @@ async function init(){
   const from = new Date(); from.setDate(today.getDate()-13);
   setRange(ymd(from), ymd(today));
   bindCalendar();
-  buildDateIndex(tx("days"));   // データ実在日インデックス（時間帯モードと同じ cust_store 由来・束 days）→カレンダー活性判定に使用
+  ensureDateIndex();   // データ実在日インデックス（時間帯モードと同じ cust_store 由来）を背景で読込→カレンダー活性判定に使用
   // この画面を閉じるまでの一時記憶（sessionStorage）から 範囲/期間/絞り込み/レベル を復元
   restoreFilters();
-  const nsText = tx("nameSplit"), caText = tx("clsActive");
-  setTimeout(()=>{ loadNameSplitNote(nsText); loadClsActive(caText); }, 0);   // 2026-09-14 NAME_SPLIT_NOTICE_V1・ABC_CLS_RULES_V1: 選べるようになった後・待たない・失敗しても本体は動く
+  loadNameSplitNote();   // 2026-09-14 NAME_SPLIT_NOTICE_V1・NAME_SPLIT_DEPT_V1: 商品マスタの後・待たない・失敗しても本体は動く
+  loadClsActive();       // ABC_CLS_RULES_V1: 裏で読み、読めたら中分類の選択肢を作り直す（待たない）
   state._ready = true;
   setStatus(`マスタ ${Object.keys(state.stores).length} 店 / ${items.length} 商品 読込済。条件を選んで「分析を実行」`);
 }
 
-// 店の並び＝正の表（_共通\店の並び\store_order.csv）の順（store_order.js の STORE_ORDER）。並びに無い店は最後に店番号の順
-function storesInOrder(){
-  const pos = new Map((Array.isArray(window.STORE_ORDER) ? window.STORE_ORDER : []).map((c,i)=>[String(c), i]));
-  const at = (s)=> pos.has(s.code) ? pos.get(s.code) : 1e6;
-  return Object.values(state.stores).sort((a,b)=> (at(a)-at(b)) || (a.code.length-b.code.length) || (a.code<b.code ? -1 : a.code>b.code ? 1 : 0));
+function storesSortedByArea(){
+  return Object.values(state.stores).sort((a,b)=>{
+    const ra=AREA_ORDER.indexOf(a.area), rb=AREA_ORDER.indexOf(b.area);
+    if(ra!==rb) return (ra<0?99:ra)-(rb<0?99:rb);
+    return a.name.localeCompare(b.name,"ja");
+  });
 }
 function buildScopeOptions(){
   const sel = document.getElementById("scope");
-  sel.replaceChildren();
+  sel.innerHTML = "";
   const add=(v,t,parent)=>{ const o=document.createElement("option"); o.value=v; o.textContent=t; (parent||sel).appendChild(o); };
   add("ALL","■ 全店合計");
   add("REGION:首都圏","── 首都圏（1G+2G）合計");
@@ -214,14 +972,12 @@ function buildScopeOptions(){
   for(const a of AREA_ORDER) add("AREA:"+a, `　・${a}エリア合計`);
   // 店舗（エリア順・名称のみ）
   const og = document.createElement("optgroup"); og.label="店舗（個別）"; sel.appendChild(og);
-  for(const s of storesInOrder()) add("STORE:"+s.code, `${s.name}`, og);
+  for(const s of storesSortedByArea()) add("STORE:"+s.code, `${s.name}`, og);
 }
 // ===== 曜日（月→日 表示順） =====
 const WD_LABEL = ["日","月","火","水","木","金","土"]; // getDay() index
 const WD_ORDER = [1,2,3,4,5,6,0];                       // 表示順：月火水木金土日
-// 曜日・前の日は、日の数だけしか種類が無いので覚えておく（同じ答え・何十万行でも new Date を毎行作らない）
-const _wdMemo=new Map();
-function weekdayOf(dk){ let w=_wdMemo.get(dk); if(w===undefined){ const y=+dk.slice(0,4),m=+dk.slice(4,6),d=+dk.slice(6,8); w=new Date(y,m-1,d).getDay(); _wdMemo.set(dk,w); } return w; }
+function weekdayOf(dk){ const y=+dk.slice(0,4),m=+dk.slice(4,6),d=+dk.slice(6,8); return new Date(y,m-1,d).getDay(); }
 
 /* ===== S4 配線: 分類階層アダプタ（2026-09-01）=====
  *   ClassHier のスキーマ判定を、この画面の3段処理へ配す。
@@ -371,9 +1127,9 @@ function hierEnsureSelects(){
     const lv=HIER.levels[i];
     const cur=document.getElementById(lv.selId);
     if(cur){ prev = cur.parentNode; continue; }   // 静的HTMLにある段はそのまま使う
-    const wrap=h("div", null,
-      h("label", { for:lv.selId, text:"①②③④⑤".charAt(i)+' '+lv.label }),
-      h("select", { id:lv.selId, disabled:true }, h("option", { value:"", text:lv.ph })));
+    const wrap=document.createElement("div");
+    wrap.innerHTML='<label>'+"①②③④⑤".charAt(i)+' '+lv.label+'</label>'+
+                   '<select id="'+lv.selId+'" disabled><option value="">'+lv.ph+'</option></select>';
     if(prev && prev.parentNode===stack) stack.insertBefore(wrap, prev.nextSibling);
     else stack.appendChild(wrap);
     prev = wrap;
@@ -396,7 +1152,7 @@ function hierEnsureSelects(){
 
 // ===== カスケード絞り込み（部門▸カテゴリ▸クラス）＋ 見るレベル制限 =====
 function _fillSel(id, items, ph){
-  const sel=document.getElementById(id); sel.replaceChildren();
+  const sel=document.getElementById(id); sel.innerHTML="";
   const o0=document.createElement("option"); o0.value=""; o0.textContent=ph; sel.appendChild(o0);
   for(const it of items){ const o=document.createElement("option"); o.value=it.code; o.textContent=it.name; sel.appendChild(o); }
 }
@@ -406,7 +1162,7 @@ function buildFilters(){
   _fillSel(top.selId, hierChildrenAt([],0), top.ph);
   for(let i=1;i<HIER.levels.length;i++){
     const el=document.getElementById(HIER.levels[i].selId);
-    el.replaceChildren(h("option", { value:"", text:HIER.levels[i].ph })); el.disabled=true;
+    el.innerHTML='<option value="">'+HIER.levels[i].ph+'</option>'; el.disabled=true;
   }
   for(let i=0;i<HIER.levels.length;i++){
     const last = (i===HIER.levels.length-1);
@@ -432,11 +1188,10 @@ function onHierChange(i){
  *  取引の有無（class_active_latest.csv）: 絞り込みの中分類を「選んだ期間・範囲に取引のあったもの」に絞る（時間帯分析と同じ基準）。
  *  どちらも新体系（cls 列あり）のときだけ効く。読めなければ今までどおり。選んでいる中分類は消さずに残す。
  */
-function loadClsRules(text){
+async function loadClsRules(){
   state.clsRules = null;
   try{
-    if(text==null) return;   // 束が無い＝今までどおり（決まりなし）
-    const rows = parseCsv(text);
+    const rows = await fetchCsv(CLS_RULES_CSV);
     const hide = new Set(), noRank = new Set(), names = {};
     for(const r of rows){
       const k = normCode(r.cls2_code)+"|"+normCode(r.cls3_code), rule = normCode(r.rule);
@@ -446,10 +1201,9 @@ function loadClsRules(text){
     state.clsRules = { hide, noRank, names };
   }catch(e){ console.warn("class_display_rules", e.message); }
 }
-function loadClsActive(text){
+async function loadClsActive(){
   try{
-    if(text==null){ state.clsActive = null; refreshClassOptions(); return; }
-    const rows = parseCsv(text);
+    const rows = await fetchCsv(CLS_ACTIVE_CSV);
     const byYm = new Map();
     for(const r of rows){
       const ym = normCode(r.ym); if(!/^\d{6}$/.test(ym)) continue;
@@ -537,10 +1291,10 @@ function clsApplyRules(list, ctx){
 function renderClsRuleNote(ctx){
   const el = document.getElementById("clsRuleNote"); if(!el) return;
   const parts = [];
-  const hd = ctx && ctx.clsHidden, n = ctx && ctx.clsNoRank;
-  if(hd) parts.push(["表示しない分類（"+hd.names.join("・")+"）の ", bold(hd.n+"件"), `（売上 ${fmtJPY(valByAgg(hd.sales))}円）は一覧に出していません。上の合計には含めています。`]);
-  if(n) parts.push([n.names.join("・")+" の ", bold(n.n+"件"), "は、ABC の順位と値引・廃棄の色の判定から外し、", h("span", { class:"nr-tag", text:"対象外" }), "として一覧の最後に出しています（合計には含めています）。"]);
-  el.replaceChildren(...parts.flatMap((p,i)=> i ? [h("br"), ...p] : p));
+  const h = ctx && ctx.clsHidden, n = ctx && ctx.clsNoRank;
+  if(h) parts.push(`表示しない分類（${h.names.map(escapeHtml).join("・")}）の <b>${h.n}件</b>（売上 ${fmtJPY(valByAgg(h.sales))}円）は一覧に出していません。上の合計には含めています。`);
+  if(n) parts.push(`${n.names.map(escapeHtml).join("・")} の <b>${n.n}件</b>は、ABC の順位と値引・廃棄の色の判定から外し、<span class="nr-tag">対象外</span>として一覧の最後に出しています（合計には含めています）。`);
+  el.innerHTML = parts.join("<br>");
   el.style.display = parts.length ? "" : "none";
 }
 /* ===== ABC_CLS_MULTI_V1（2026-09-28・PO）→ ABC_HIER_MULTI_V1（2026-09-28・PO）=====
@@ -730,20 +1484,19 @@ function msPopOpen(d){
   for(const j of msLevels()) msPopClose(j);           // 開くのは1つだけ
   if(!top || !sel || sel.disabled) return;
   const gs=msGroups(d), s=msSel(d);
-  const list=h("div", { class:"msel-list" });
+  let html='<div class="msel-row all" data-all="1" role="option" tabindex="-1"><span class="mk"></span><span>'+escapeHtml(lv.phAll)+'</span></div><div class="msel-list">';
   for(const g of gs){
     const rows=g.kids.map(x=>({ key:x.key, name:x.name, sub:"" }));
     for(const k of s){ if(msParentKey(k)===g.pk && !g.kids.some(x=>x.key===k)) rows.push({ key:k, name:msName(top,k), sub:msMissNote(top,k,d) }); }
-    if(gs.length>1) list.appendChild(h("div", { class:"msel-grp", text:g.label }));
-    for(const x of rows) list.appendChild(h("div", { class:"msel-row", dataset:{ code:x.key, vis:(x.sub?"":"1") }, role:"option", tabindex:"-1" },
-      h("span", { class:"mk" }), h("span", { text:x.name }), x.sub ? h("span", { class:"sub", text:"（"+x.sub+"）" }) : null));
+    if(gs.length>1) html+='<div class="msel-grp">'+escapeHtml(g.label)+'</div>';
+    html+=rows.map(x=>
+      '<div class="msel-row" data-code="'+escapeHtml(x.key)+'" data-vis="'+(x.sub?'':'1')+'" role="option" tabindex="-1"><span class="mk"></span><span>'+escapeHtml(x.name)+'</span>'+
+      (x.sub?'<span class="sub">（'+x.sub+'）</span>':'')+'</div>').join('');
   }
-  const p=h("div", { id:msPopId(d), class:"msel-pop", dataset:{ lv:String(d) }, role:"listbox", "aria-multiselectable":"true" },
-    h("div", { class:"msel-row all", dataset:{ all:"1" }, role:"option", tabindex:"-1" }, h("span", { class:"mk" }), h("span", { text:lv.phAll })),
-    list,
-    h("div", { class:"msel-foot" },
-      h("span", null, "Ctrl＋クリック：足す・外す", h("br"), "Shift＋クリック：まとめて選ぶ"),
-      h("button", { type:"button", class:"btn btn-ghost msel-close", text:"閉じる" })));
+  html+='</div><div class="msel-foot"><span>Ctrl＋クリック：足す・外す<br>Shift＋クリック：まとめて選ぶ</span><button type="button" class="btn btn-ghost msel-close">閉じる</button></div>';
+  const p=document.createElement("div"); p.id=msPopId(d); p.className="msel-pop"; p.dataset.lv=String(d);
+  p.setAttribute("role","listbox"); p.setAttribute("aria-multiselectable","true");
+  p.innerHTML=html;
   sel.parentNode.appendChild(p);
   msPopSync(p);
   p.addEventListener("click", msPopClick);
@@ -818,7 +1571,7 @@ function updateLevelOptions(){
   }
   order.push({v:"item", t:"商品（部門が必要）"});   // 2026-09-28: 実際に要るのは部門（エリア・全店でも出せる）。前は「店舗が必要」と書いていた
   const sel=document.getElementById("level"); const cur=sel.value;
-  sel.replaceChildren();
+  sel.innerHTML="";
   for(const o of order){ const opt=document.createElement("option"); opt.value=o.v; opt.textContent=o.t; sel.appendChild(opt); }
   if(cur && [...sel.options].some(o=>o.value===cur)) sel.value=cur;
   else sel.value="item";   // 既定＝商品（前回選択が無い場合）
@@ -865,7 +1618,7 @@ function updateAbcToggleLabel(){
 
   if(btn){ btn.style.display=""; btn.textContent="グループ別ABC"; }
   if(sel){
-    sel.replaceChildren();
+    sel.innerHTML="";
     for(const c of cands){
       const o=document.createElement("option");
       o.value=String(c.depth); o.textContent=c.label; sel.appendChild(o);
@@ -946,23 +1699,105 @@ function rangeLabel(ctx){
 
 // ===== データ実在日の判定（時間帯モードと同じ cust_store 由来・日単位）＝カレンダー活性化／データ有無ガード =====
 // state.dateStores = { "YYYY-MM-DD": Set(store) }：その日にPOS(可視化)データが取り込まれている店舗。
-// 束 days（列: date_key, stores＝店番号を空白で区切った物）から作る。配信の月別 v_daily_timeband_cust_store_YYYY_MM.csv を束にした物。
-//   前の画面は 13〜14 か月の月ファイルを1本ずつ読んでいた（開くたびに 14 本・2.8MB）。束は1本で、控えにあれば窓口を呼ばない。
-function buildDateIndex(text){
-  const idx = {};
+// 月別 v_daily_timeband_cust_store_YYYY_MM.csv（列: date_key,hour,store_code,…）から構築。
+function _monthDatesUrl(ym){ return `${EXPORT_BASE}/v_daily_timeband_cust_store_${ym.slice(0,4)}_${ym.slice(4,6)}.csv`; }
+async function _loadMonthDates(ym, idx){
   try{
-    for(const r of parseCsv(text || "")){
-      const dk = normCode(r.date_key); if(!/^\d{8}$/.test(dk)) continue;
-      const iso = `${dk.slice(0,4)}-${dk.slice(4,6)}-${dk.slice(6,8)}`;
-      const set = idx[iso] || (idx[iso] = new Set());
-      for(const st of String(r.stores || "").split(" ")) if(st) set.add(st);
-    }
-  }catch(e){ console.warn("days", e && e.message); }
-  state.dateStores = idx;
-  const p=document.getElementById("calPop"); if(p && p.style.display!=="none") renderCal();  // 開いていれば反映
+    const res = await fetch(_bust(_monthDatesUrl(ym)), {cache:"no-cache"});
+    if(!res.ok) return;
+    _parseMonthDates(await res.text(), idx);
+  }catch(e){ /* 月ファイル欠損は無視 */ }
+}
+// 月別ファイルの本文 → idx["YYYY-MM-DD"] に店舗コードを足す。ABC_BG_WORKER_V1: 画面でも Worker でもこの関数を使う
+function _parseMonthDates(text, idx){
+  const lines = text.split(/\r?\n/);
+  for(let i=1;i<lines.length;i++){
+    const ln=lines[i]; if(!ln) continue;
+    const c1=ln.indexOf(","); if(c1<8) continue;
+    const dk=ln.slice(0,8);
+    const c2=ln.indexOf(",",c1+1); const c3=ln.indexOf(",",c2+1);
+    if(c2<0||c3<0) continue;
+    const st=normCode(ln.slice(c2+1, c3));
+    const iso=`${dk.slice(0,4)}-${dk.slice(4,6)}-${dk.slice(6,8)}`;
+    (idx[iso]=idx[iso]||new Set()).add(st);
+  }
   return idx;
 }
-async function ensureDateIndex(){ return state.dateStores || {}; }
+/* ===== ABC_BG_WORKER_V1（2026-09-28）=====
+ *  開いた直後に裏で読む2つ（カレンダー用の13か月・商品名のゆれ5万行）を画面の外（Web Worker）で読む。
+ *  画面の中で読むと、絞り込みを選べるようになった直後に画面が止まる（店舗の PC 相当で最長1〜3秒・合計2.5〜5秒。2026-09-28 計測）。
+ *  Worker の中身は、画面と同じ関数（normCode・_parseMonthDates・nsParseCsv）を文字にして渡す＝読み方を二重に持たない。
+ *  Worker が作れない・失敗したときは reject → 呼び手が今までどおり画面で読む。
+ */
+let _bgWorker=null, _bgBroken=false, _bgSeq=0; const _bgWait=new Map();
+function bgAbs(u){ return new URL(u, location.href).href; }   // Worker は blob: から動くので、読む先は絶対 URL で渡す
+// Worker の中で動く本体（画面では呼ばない）
+function _bgMain(){
+  self.onmessage = async function(e){
+    const m = e.data;
+    try{
+      if(m.kind === "dates"){
+        const idx = {};
+        await Promise.all(m.urls.map(async function(u){ try{ const r = await fetch(u, {cache:"no-cache"}); if(r.ok) _parseMonthDates(await r.text(), idx); }catch(_){ } }));
+        const out = {}; for(const k in idx) out[k] = Array.from(idx[k]);
+        self.postMessage({ id:m.id, ok:true, data:out });
+      }else if(m.kind === "names"){
+        const r = await fetch(m.url, {cache:"no-cache"});
+        if(!r.ok){ self.postMessage({ id:m.id, ok:true, data:null }); return; }
+        // NAME_SPLIT_DEPT_V1: 部門（画面の ① 部門と同じ商品マスタの段）ごとに、数と表に出す先頭300件分の行を分けて返す
+        self.postMessage({ id:m.id, ok:true, data:nsSplitByDept(nsParseCsv(await r.text()), m.dmap, m.max) });
+      }else{
+        self.postMessage({ id:m.id, ok:false, error:"unknown kind" });
+      }
+    }catch(err){ self.postMessage({ id:m.id, ok:false, error:String((err && err.message) || err) }); }
+  };
+}
+function bgWork(kind, payload){
+  return new Promise(function(resolve, reject){
+    try{
+      if(_bgBroken) throw new Error("Worker が使えない");
+      if(!_bgWorker){
+        if(typeof Worker==="undefined" || typeof Blob==="undefined" || typeof URL==="undefined") throw new Error("Worker なし");
+        const src=[normCode, canonItem, _parseMonthDates, nsParseCsv, nsSplitByDept, _bgMain].map(f=>f.toString()).join("\n")+"\n_bgMain();\n";   // NAME_SPLIT_DEPT_V1: canonItem・nsSplitByDept
+        _bgWorker=new Worker(URL.createObjectURL(new Blob([src], {type:"text/javascript"})));
+        _bgWorker.onmessage=function(e){
+          const m=e.data, w=_bgWait.get(m.id); if(!w) return;
+          _bgWait.delete(m.id);
+          if(m.ok) w.resolve(m.data); else w.reject(new Error(m.error));
+          if(!_bgWait.size && _bgWorker){ _bgWorker.terminate(); _bgWorker=null; }   // 待ちが無くなったら片付ける（次に要れば作り直す）
+        };
+        _bgWorker.onerror=function(){
+          _bgBroken=true;
+          for(const w of _bgWait.values()) w.reject(new Error("Worker エラー"));
+          _bgWait.clear();
+          try{ _bgWorker.terminate(); }catch(_){ }
+          _bgWorker=null;
+        };
+      }
+      const id=++_bgSeq; _bgWait.set(id, { resolve, reject });
+      _bgWorker.postMessage(Object.assign({ id, kind }, payload));
+    }catch(e){ reject(e); }
+  });
+}
+async function ensureDateIndex(){
+  if(state.dateStores) return state.dateStores;
+  if(!state._dateIdxPromise){
+    state._dateIdxPromise = (async ()=>{
+      const months=(state.manifest&&state.manifest.months)?state.manifest.months.map(m=>m.ym):[];
+      // ABC_BG_WORKER_V1: 13か月ぶんは画面の外（Worker）で読む。使えない・失敗したときは今までどおり画面で読む
+      let idx=null;
+      try{
+        const d=await bgWork("dates", { urls: months.map(ym=>bgAbs(_bust(_monthDatesUrl(ym)))) });
+        if(d){ idx={}; for(const k in d) idx[k]=new Set(d[k]); }
+      }catch(e){ idx=null; }
+      if(!idx){ idx={}; await Promise.all(months.map(ym=>_loadMonthDates(ym, idx))); }
+      state.dateStores = idx;
+      const p=document.getElementById("calPop"); if(p && p.style.display!=="none") renderCal();  // 開いていれば反映
+      return idx;
+    })();
+  }
+  return state._dateIdxPromise;
+}
 // その日、scope の店舗のいずれかにデータがあるか（未ロード時は null＝不明）
 function dayHasScopeData(iso, stores){
   const idx=state.dateStores; if(!idx) return null;
@@ -1009,12 +1844,13 @@ function renderEmptyState(){
   _setResultBodyVisible(false);
   const rng=availRangeLabel(scope);
   const es=document.getElementById("emptyState");
-  es.replaceChildren(
-    h("div", { class:"es-ico", text:"📭" }),
-    h("div", { class:"es-title", text:"データがありません" }),
-    h("div", { class:"es-msg" }, "選択した範囲・期間（", bold(scopeLabel(scope)+(fl?" × "+fl:"")), "／", bold(`${from} 〜 ${to}`), "）に該当する売上データが見つかりませんでした。"),
-    rng ? h("div", { class:"es-hint" }, "💡 この範囲でデータがあるのは ", bold(rng), " です。期間を変えて「▶ 分析を実行」してください。")
-        : h("div", { class:"es-hint", text:"💡 期間や範囲（エリア／店舗）を変えて「▶ 分析を実行」してください。" }));
+  es.innerHTML =
+    `<div class="es-ico">📭</div>`+
+    `<div class="es-title">データがありません</div>`+
+    `<div class="es-msg">選択した範囲・期間（<b>${escapeHtml(scopeLabel(scope))}${fl?" × "+escapeHtml(fl):""}</b>／<b>${from} 〜 ${to}</b>）に該当する売上データが見つかりませんでした。</div>`+
+    (rng
+      ? `<div class="es-hint">💡 この範囲でデータがあるのは <b>${rng}</b> です。期間を変えて「▶ 分析を実行」してください。</div>`
+      : `<div class="es-hint">💡 期間や範囲（エリア／店舗）を変えて「▶ 分析を実行」してください。</div>`);
   es.style.display="";
   setProg(-1);
   setStatus("データがありません（期間・範囲をご確認ください）");
@@ -1032,7 +1868,7 @@ function paintCal(){ const from=document.getElementById("dateFrom").value, to=do
     if(from&&to){ if(iso===from||iso===to) c.classList.add("sel"); else if(iso>from&&iso<to) c.classList.add("inrange"); } }); }
 function renderCal(){ const {y,m}=_calYM;
   document.getElementById("calTitle").textContent=`${y}年 ${m+1}月`;
-  const grid=document.getElementById("calGrid"); grid.replaceChildren();
+  const grid=document.getElementById("calGrid"); grid.innerHTML="";
   ["日","月","火","水","木","金","土"].forEach(w=>{ const e=document.createElement("div"); e.className="cdow"; e.textContent=w; grid.appendChild(e); });
   const startDow=new Date(y,m,1).getDay(), dim=new Date(y,m+1,0).getDate();
   // データ実在日（cust_store 由来・日単位）で活性化判定。未ロードなら背景で読込→完了後に再描画。
@@ -1075,54 +1911,21 @@ function bindCalendar(){
   document.addEventListener("click",(e)=>{ const p=document.getElementById("calPop"); if(p && p.style.display!=="none" && !p.contains(e.target) && e.target.id!=="periodBtn"){ p.style.display="none"; } });
 }
 
-// ===== 数の束を読む（読み口は pos_reader.js の1か所） =====
-// 期間 [kFrom,kTo]（YYYYMMDD）に入る年月（YYYYMM）の並び
-function monthsBetween(kFrom, kTo){
-  const out=[]; let y=+kFrom.slice(0,4), m=+kFrom.slice(4,6); const end=kTo.slice(0,6);
-  for(let g=0; g<240; g++){ const ym=String(y)+String(m).padStart(2,"0"); out.push(ym); if(ym>=end) break; m++; if(m>12){ m=1; y++; } }
-  return out;
+async function ensureLossLoaded(){
+  if(state.lossAll && state.lossAll.length) return;   // 空配列はキャッシュしない（中途半端な読込で 0件 になる事故を防止）
+  setStatus("ロスデータ（全店）読込中… 少しお待ちください"); setProg(5);
+  const data = await fetchCsv(LOSS_ALL);
+  setProg(-1);
+  if(!data || !data.length) throw new Error("ロスデータの読込に失敗（空）。もう一度「分析を実行」してください");
+  state.lossAll = data;
 }
-// 店ごとの束と全店の束の、どちらを読むかを決める（どちらも同じ行＝数は変わらない。読む量だけが違う）。
-//   比べるのは「まだ控えに無い分の大きさ（gzip）＋1本ごとの手間（窓口がファイルを探して開く分・約 0.3MB 相当とみる）」。
-//   1店だけのときは店ごと。同じなら本数の少ない全店。
-const PER_NAME_COST = 300000;
-function pickBundles(stores, months, perStore, perAll){
-  const ps=[], pa=[];
-  for(const ym of months){
-    for(const st of stores){ const n=perStore(st, ym); if(PosReader.has(n)) ps.push(n); }
-    const a=perAll(ym); if(PosReader.has(a)) pa.push(a);
-  }
-  if(stores.size<=1 || !pa.length) return ps;
-  const cost=(ns)=> ns.reduce((s,n)=> s + (PosReader.isCached(n) ? 0 : PosReader.size(n) + PER_NAME_COST), 0);
-  return cost(ps) < cost(pa) ? ps : pa;
-}
-// 束を読み分けた行を、名前＋版ごとにこのタブの間だけ覚える（2回目の実行で、読み分け直さない）。上限を超えたら古い物から捨てる
-const _rowsMemo = new Map(); let _rowsMemoN = 0; const ROWS_MEMO_MAX = 800000;   // 約 80 万行（全店の1か月分のロスの束が入る大きさ・店の PC のメモリを食いすぎない）
-// 重い読み分け・集計の前に、字（いま何をしているか）を1回画面に出してから進む。隠れたタブでは描かないので、短い時計でも進む
-function paintYield(){ return new Promise(res=>{ let done=false; const go=()=>{ if(!done){ done=true; res(); } }; if(document.visibilityState!=="hidden") requestAnimationFrame(()=>setTimeout(go,0)); setTimeout(go,120); }); }
-async function loadRows(names, what){
-  const out = new Map(), need = [];
-  for(const n of names){
-    const key = n+"@"+PosReader.ver(n), rows = _rowsMemo.get(key);
-    if(rows){ _rowsMemo.delete(key); _rowsMemo.set(key, rows); out.set(n, rows); }
-    else need.push(n);
-  }
-  if(need.length){
-    setStatus(`${what}を読み込み中…（${need.length}本）`); setProg(3);
-    const slow = setTimeout(()=> setStatus(`${what}を読み込み中…　時間がかかっています（通信を確かめています）`), 8000);
-    let r;
-    try{ r = await PosReader.fetchMany(need, { onProgress:(d,t)=> setProg(t ? Math.min(90, 5+d/t*85) : 50) }); }
-    finally{ clearTimeout(slow); }
-    setStatus(`${what}を読み分け中…`); await paintYield();
-    for(const n of need){
-      const tx = r.text.get(n); if(tx==null) continue;
-      const rows = parseCsv(tx);
-      _rowsMemo.set(n+"@"+PosReader.ver(n), rows); _rowsMemoN += rows.length; out.set(n, rows);
-    }
-    for(const [k, rows] of _rowsMemo){ if(_rowsMemoN <= ROWS_MEMO_MAX) break; _rowsMemo.delete(k); _rowsMemoN -= rows.length; }
-    setProg(-1);
-  }
-  return out;
+async function ensureWasteLoaded(){
+  if(state.wasteAll && state.wasteAll.length) return;
+  setStatus("廃棄データ（全店）読込中…"); setProg(5);
+  const data = await fetchCsv(WASTE_ALL);
+  setProg(-1);
+  // 空のときは [] にして反復は安全に（売上のみで続行）。length 0 なので次回は再取得を試みる。
+  state.wasteAll = (data && data.length) ? data : [];
 }
 // 廃棄行の部門/カテゴリ/クラスを解決：自前が有効ならそれ、999999/空欄なら item_code をマスタ逆引き（先頭ゼロ正規化）
 function resolveWaste(r){
@@ -1133,9 +1936,7 @@ function resolveWaste(r){
   return {path:(m.p||[m.d,m.c,m.cl]), d:m.d, c:m.c, cl:m.cl};
 }
 // 廃棄日を販売日へ -1日シフト（loss_ui の waste_amount_shifted と同じ帰属に合わせる）
-const _wsMemo=new Map();
-function wasteShiftKey(dk){ const hit=_wsMemo.get(dk); if(hit!==undefined) return hit; const v=_wasteShiftKey(dk); _wsMemo.set(dk,v); return v; }
-function _wasteShiftKey(dk){ const y=+dk.slice(0,4),m=+dk.slice(4,6),dd=+dk.slice(6,8); const t=new Date(y,m-1,dd); t.setDate(t.getDate()-1); return `${t.getFullYear()}${String(t.getMonth()+1).padStart(2,'0')}${String(t.getDate()).padStart(2,'0')}`; }
+function wasteShiftKey(dk){ const y=+dk.slice(0,4),m=+dk.slice(4,6),dd=+dk.slice(6,8); const t=new Date(y,m-1,dd); t.setDate(t.getDate()-1); return `${t.getFullYear()}${String(t.getMonth()+1).padStart(2,'0')}${String(t.getDate()).padStart(2,'0')}`; }
 
 // ===== 抽出条件の一時記憶（sessionStorage＝この画面/タブを閉じるまで保持） =====
 const FILTER_SKEY = "itemabc_filters";
@@ -1182,9 +1983,7 @@ async function runAnalysis(){
   state._running = true;
   const runBtn=document.getElementById("runBtn"); if(runBtn){ runBtn.disabled=true; runBtn.style.opacity=".6"; }
   saveFilters();
-  setBusy(true);
   try{
-    await PosReader.index();   // 目次（30 分たっていれば取り直す）。束の名前と版はこの目次で決める
     const scope = document.getElementById("scope").value;
     const level = document.getElementById("level").value;
     const flt = hierReadFilters();
@@ -1208,20 +2007,37 @@ async function runAnalysis(){
       return;
     }
     await runLossLevel(level, flt, stores, kFrom, kTo);
-  }catch(e){ setProg(-1); setStatus(runError(e)); console.error(e); }
-  finally{ state._running=false; setBusy(false); if(runBtn){ runBtn.disabled=false; runBtn.style.opacity="1"; } }
+  }catch(e){ setProg(-1); setStatus("エラー: "+e.message); console.error(e); }
+  finally{ state._running=false; if(runBtn){ runBtn.disabled=false; runBtn.style.opacity="1"; } }
 }
 
-// （前の画面の「直近 30 日は全店の1本・それより前は店ごとの全期間の1本」の切り替えは無くした。束は月ごとで、全店の束にも期間の切れ目が無い）
+// 全店CSV(v_daily_loss_ui_latest)の売上は「直近30日」カットオフ済（パイプラインのOOM対策仕様）。
+// それより前を含む期間は 店舗別 全期間CSV(v_daily_loss_ui_store_*・13ヶ月) を読む。判定は余裕を見て28日。
+function lossFastFrom(){ const t=new Date(); t.setDate(t.getDate()-28); return `${t.getFullYear()}${String(t.getMonth()+1).padStart(2,'0')}${String(t.getDate()).padStart(2,'0')}`; }
+// 店舗別 全期間CSVを「対象期間の行だけ」オブジェクト化する軽量ローダ（先頭列=date_key を文字列比較で早期フィルタ）
+async function fetchLossStoreRows(sc, kFrom, kTo){
+  const r=await fetch(_bust(LOSS_STORE_CSV(sc)),{cache:"no-cache"});
+  if(!r.ok) throw new Error(`fetch loss_store ${sc}: ${r.status}`);
+  const text=await r.text();
+  const lines=text.split(/\r?\n/);
+  if(lines.length<2) return [];
+  const head=lines[0].split(",").map(_unq);
+  const out=[];
+  for(let i=1;i<lines.length;i++){
+    const ln=lines[i]; if(!ln) continue;
+    const dk = ln.charCodeAt(0)===34 ? ln.slice(1,9) : ln.slice(0,8);   // date_key(YYYYMMDD)
+    if(dk<kFrom||dk>kTo) continue;
+    const v=ln.split(",");
+    const o={}; for(let k=0;k<head.length;k++) o[head[k]]=_unq(v[k]);
+    out.push(o);
+  }
+  return out;
+}
 
 // ===== 部門/カテゴリ/クラス：loss_ui ベース =====
 async function runLossLevel(level, flt, stores, kFrom, kTo){
-  // 売上・値引＝loss_s{店}_{年月}／loss_all_{年月}（少ない方）・廃棄＝waste_{販売日の年月}。1回の読み口でまとめて読む
-  const months = monthsBetween(kFrom, kTo);
-  const salesNames = pickBundles(stores, months, B_LOSS_S, B_LOSS_ALL);
-  const wasteNames = months.map(B_WASTE).filter(n=> PosReader.has(n));
-  const got = await loadRows(salesNames.concat(wasteNames), "ロスデータ");
-  setStatus("集計中…"); await paintYield();
+  await ensureWasteLoaded();
+  setStatus("集計中…");
   const groups = new Map();
   const days = new Set();
   const excl = { n:0, waste:0, sales:0 };   // 分類不明（売上）／逆引き不能（廃棄）
@@ -1258,9 +2074,36 @@ async function runLossLevel(level, flt, stores, kFrom, kTo){
     g.sales += sa; g.qty += q; g.disc += da;
     g.wd[wi] += q; g.wdSales[wi] += sa; g.wdDisc[wi] += da;
   };
-  for(const n of salesNames){ const rows=got.get(n); if(rows) for(const r of rows) foldSales(r); }
+  if(kFrom >= lossFastFrom()){
+    // 直近期間＝全店CSV（30日カットオフ内・1ファイルで高速）
+    await ensureLossLoaded();
+    for(const r of state.lossAll) foldSales(r);
+  } else {
+    // 過去を含む期間＝店舗別 全期間CSVを対象店舗分読込（13ヶ月まで可視化・期間の行だけオブジェクト化）
+    const list=[...stores];
+    setStatus(`ロスデータ（全期間・${list.length}店舗分）読込中… 少しお待ちください`); setProg(2);
+    const q=list.slice(); let done=0;
+    const cKey=(sc)=>`${sc}|${kFrom}|${kTo}`;   // キャッシュは 店舗×期間 単位（期間フィルタ済みの行のため）
+    async function w(){
+      while(q.length){
+        const sc=q.shift();
+        try{
+          let rows = state.lossStoreCache.get(cKey(sc));
+          if(!rows){
+            rows = await fetchLossStoreRows(sc, kFrom, kTo);
+            state.lossStoreCache.set(cKey(sc), rows);
+            if(state.lossStoreCache.size>30){ const k0=state.lossStoreCache.keys().next().value; state.lossStoreCache.delete(k0); }
+          }
+          for(const r of rows) foldSales(r);
+        }catch(e){ console.warn("loss_store", sc, e.message); }
+        done++; setProg(done/list.length*100);
+      }
+    }
+    await Promise.all([w(),w(),w(),w()]);
+    setProg(-1); setStatus("集計中…");
+  }
   // 廃棄（waste_item ＋ マスタ逆引き：先頭ゼロ正規化・販売日へ-1日シフト）
-  for(const n of wasteNames) for(const r of (got.get(n)||[])){
+  for(const r of state.wasteAll){
     if(!stores.has(normCode(r.store_code))) continue;
     const dk = wasteShiftKey(normCode(r.date_key));
     if(dk<kFrom||dk>kTo) continue;
@@ -1282,24 +2125,24 @@ async function runLossLevel(level, flt, stores, kFrom, kTo){
 // ===== 商品：items CSV（店舗×部門・期間月）＋ waste_item。store集合に対応（エリア/全店合計も商品粒度で可） =====
 async function runItemLevel(stores, flt, kFrom, kTo){
   const dept=flt.dept;
-  // 商品＝item_s{店}_d{部門}_{年月}／item_all_d{部門}_{年月}（少ない方）・廃棄＝waste_{販売日の年月}。1回の読み口でまとめて読む
-  //   部門の番号は束を作るときの新しい部門（cls2）。商品マスタの列で 3段/4段 を決める画面の「①部門」と同じ番号
-  const months = monthsBetween(kFrom, kTo);
-  const itemNames = pickBundles(stores, months, (st,ym)=> B_ITEM_S(st, dept, ym), (ym)=> B_ITEM_ALL(dept, ym));
-  if(itemNames.length===0){ renderEmptyState(); return; }
-  const wasteNames = months.map(B_WASTE).filter(n=> PosReader.has(n));
-  const got = await loadRows(itemNames.concat(wasteNames), `商品データ（${stores.size}店舗）`);
-  // 全店の束を選んだときも、範囲の店の行だけを使う（店ごとの束を読んだときと同じ行になる）
-  const rows=[];
-  for(const n of itemNames) for(const r of (got.get(n)||[])) if(stores.has(normCode(r.store_code))) rows.push(r);
+  const storeList=[...stores];
+  setStatus(`商品データ取込中…（${storeList.length}店舗）`); setProg(2);
+  const ymFrom=kFrom.slice(0,6), ymTo=kTo.slice(0,6);
+  const targets=[];
+  for(const st of storeList){
+    for(const m of state.manifest.months){ if(m.ym>=ymFrom && m.ym<=ymTo){ const key=st+"|"+dept; if(m.files&&m.files.items&&m.files.items[key]) targets.push(`${EXPORT_BASE}/${m.files.items[key]}`); } }
+  }
+  if(targets.length===0){ renderEmptyState(); return; }
+  const rows=[]; let done=0; const q=targets.slice();
+  async function w(){ while(q.length){ const u=q.shift(); try{ rows.push(...await fetchCsv(u)); }catch(e){console.warn(e);} done++; setProg(done/(targets.length+1)*100); } }
+  await Promise.all([w(),w(),w(),w()]);
   // WASTE_ITEM_ALL_V1（PO 10/15・Dev 13:10）: 廃棄は、部門〜クラスのレベル（runLossLevel）と同じ全店のファイル（state.wasteAll）から、選んだ店の行だけを取る。
   //   店ごとの廃棄ファイルは店舗別の配信（昼すぎ）まで前の日の版のままで、全店のファイル（朝の配信）と決まりが数時間ずれ、
   //   明細の届いていない日の廃棄が商品レベルにだけ残った。元を1つにして、どのレベルでも同じ廃棄を出す。
   //   対象日数（下の days）は今までどおり「その範囲に行がある日」。明細の無い日の廃棄の行は全店のファイルに無いので、部門レベルと同じ数え方になる。
-  //   （束でも同じ: 廃棄は全店の waste_{年月} の1つだけで、部門〜クラスのレベルと同じ束を読む）
-  const waste = [];
-  for(const n of wasteNames) for(const r of (got.get(n)||[])) if(stores.has(normCode(r.store_code))) waste.push(r);
-  setProg(-1); setStatus("集計中…"); await paintYield();
+  await ensureWasteLoaded();
+  const waste = state.wasteAll.filter(r => stores.has(normCode(r.store_code)));
+  setProg(-1); setStatus("集計中…");
   const inRange=(dk)=> dk>=kFrom&&dk<=kTo;
   const _fpathI=hierPathOf(flt);
   // 部門(1段目)はファイル選択で既に絞られているので2段目以降だけを見る（従来と同じ）
@@ -1369,12 +2212,12 @@ async function runItemLevel(stores, flt, kFrom, kTo){
   const blankItems=new Map(); // BLANK_NAME_NOTICE_V1: 名前が届かず商品マスタにも無い商品（画面で「商品 <コード>」）
   for(const r of rows){
     const dk=normCode(r.date_key); if(!inRange(dk)) continue;
-    const codesR=hierCodesOf(r); if(!passCC(codesR)) continue;   // 分類の段は1回だけ引く（下の get にも同じ物を渡す）
+    if(!passCC(hierCodesOf(r))) continue;
     const code=normCode(r.item_code); if(!code) continue;
     if(!(r.item_name||"").trim()) legacyYm.add(dk.slice(0,6));
     days.add(dk);
     const cn=canonItem(code);
-    const x=get(cn,nameFor(r.store_code,cn,r.item_name),codesR); const qy=parseFloat(r.sales_qty)||0;
+    const x=get(cn,nameFor(r.store_code,cn,r.item_name),hierCodesOf(r)); const qy=parseFloat(r.sales_qty)||0;
     if(bnIsBlank(r.item_name, x.name, cn)) bnAdd(blankItems, cn, r.store_code, Math.abs(parseFloat(r.sales_amt)||0));   // BLANK_NAME_NOTICE_V1
     const sa=Math.abs(parseFloat(r.sales_amt)||0), da=Math.abs(parseFloat(r.discount_amount)||0), wi=weekdayOf(dk);
     x.sales += sa;
@@ -1456,33 +2299,23 @@ function renderWasteOverrideNote(ctx){
   });
   if(!hit.length){ el.style.display="none"; el.textContent=""; return; }
   const fd = (d)=> d.slice(0,4)+"/"+d.slice(4,6)+"/"+d.slice(6,8);
-  // 理由（note）は「,」や「"」を含むことがある。parseCsv が引用符の中をそのまま読むので、途中で切れない
-  const ul = h("ul", { style:"margin:.35rem 0 0 1.1rem;padding:0" }, hit.map(r=>{
+  const body = hit.map(r=>{
     const st = state.stores[normCode(r.store_code)];
     const nm = st ? st.name : ("店舗"+r.store_code);
-    return h("li", null, bold(fd(String(r.date_key))+" "+nm), "：", r.note||"（理由の記載なし）");
-  }));
-  el.replaceChildren(
-    "🛠️ ", bold("この期間には、廃棄データを手動で補正した日が含まれています（"+hit.length+"件）"), h("br"),
-    ul,
-    h("span", { style:"opacity:.85", text:"※元データの明らかな入力ミスを、同一商品の他日の値で置き換えています。実際の廃棄額は不明のため、この日を含む集計は参考値として扱ってください。" }));
+    return "<li><b>"+fd(String(r.date_key))+" "+nm+"</b>："+(r.note||"（理由の記載なし）")+"</li>";
+  }).join("");
+  el.innerHTML =
+    "🛠️ <b>この期間には、廃棄データを手動で補正した日が含まれています（"+hit.length+"件）</b><br>"+
+    "<ul style=\"margin:.35rem 0 0 1.1rem;padding:0\">"+body+"</ul>"+
+    "<span style=\"opacity:.85\">※元データの明らかな入力ミスを、同一商品の他日の値で置き換えています。実際の廃棄額は不明のため、この日を含む集計は参考値として扱ってください。</span>";
   el.style.display="block";
-}
-
-// お知らせの中の一覧（表）を作る。見出しの行と左の列は、枠の中で送っても残る（app.css の table.note-tbl）
-//   cols: [{ label, cls }]・rows: [[字, 字, …]]（字は textContent で入れる）
-function noteTable(cols, rows, tone){
-  return h("table", { class:"note-tbl " + (tone==="b" ? "nt-b" : "nt-y") },
-    h("thead", null, h("tr", null, cols.map(c=> h("th", { class:c.cls||null, text:c.label })))),
-    h("tbody", null, rows.map(r=> h("tr", null, r.map((v,i)=> h("td", { class:(cols[i] && cols[i].cls)||null, text:v }))))));
 }
 
 // BLANK_NAME_NOTICE_V1 BEGIN — 商品名が届いていない商品を知らせる（2026-09-14 PO 決定・handoff 7012／7131 行）
 //   数えるのは、画面で「商品 <コード>」と出ている商品だけ（届いた名前が空欄で、商品マスタにも名前が無い）。
 //   商品マスタの名前で補えている空欄は数えない（利用者は困らないため）。商品名の列が無い古い月（item_name が undefined）も数えない。
 //   🔴 分析画面を止めない: alert／confirm／モーダル／画面を覆う表示は使わない。既存の警告と同じ枠に出し、× で閉じる（その日・同じ件数は出さない）。
-// 公開の画面なので、人の名前は置かない（前の画面は課と名前を出していた）。推測: 連絡先は本部の担当者でよい（未決・報告に書く）
-const BLANK_NAME_CONTACT = "本部の担当者";
+const BLANK_NAME_CONTACT = "生鮮惣菜課 三田";
 
 function bnIsBlank(rawName, shownName, canon){
   try{ return rawName != null && !String(rawName).trim() && shownName === ("商品 " + canon); }catch(_){ return false; }
@@ -1498,6 +2331,10 @@ function bnAdd(map, canon, store, sales){
   }catch(_){ /* 数えられなくても分析は続ける */ }
 }
 
+function bnEsc(v){
+  return String(v == null ? "" : v).replace(/[&<>"']/g,
+    c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]);
+}
 
 function bnClosedKey(n){
   const d = new Date();
@@ -1517,13 +2354,13 @@ function renderBlankNameNote(ctx){
     const n = items.length;
     let closed = false;
     try{ closed = window.localStorage.getItem(bnClosedKey(n)) === "1"; }catch(_){ closed = false; }
-    if(!n || closed){ el.style.display = "none"; el.replaceChildren(); return; }
+    if(!n || closed){ el.style.display = "none"; el.innerHTML = ""; return; }
     const sn = sc => { try{ const s = state && state.stores && state.stores[normCode(sc)]; return (s && s.name) || sc; }catch(_){ return sc; } };
     const total = items.reduce((s, x) => s + (Number(x.sales) || 0), 0);
     const storeNames = [];
     for(const x of items){ for(const sc of x.stores){ const nm = sn(sc); if(storeNames.indexOf(nm) < 0) storeNames.push(nm); } }
     const storeText = storeNames.slice(0, 2).join("・") + (storeNames.length > 2 ? " ほか" : "");
-    el.replaceChildren();
+    el.innerHTML = "";
     const close = document.createElement("button");
     close.type = "button";
     close.textContent = "×";
@@ -1531,23 +2368,33 @@ function renderBlankNameNote(ctx){
     close.style.cssText = "float:right;border:none;background:transparent;cursor:pointer;font-size:1rem;line-height:1;color:#ffd98a;padding:0 2px;";
     close.onclick = function(){ bnCloseNote(n); return false; };
     el.appendChild(close);
-    el.appendChild(h("div", null,
-      "📝 ", bold("商品名が届いていない商品が " + n + " 件あります"), "（売上 " + fmtJPY(total) + " 円・店 " + storeText + "）", h("br"),
-      "配信元で改修中です。お手数ですが" + BLANK_NAME_CONTACT + "までお知らせください。"));
+    const msg = document.createElement("div");
+    msg.innerHTML = "📝 <b>商品名が届いていない商品が " + n + " 件あります</b>（売上 "
+      + Math.round(total).toLocaleString("ja-JP") + " 円・店 " + bnEsc(storeText) + "）<br>"
+      + "配信元で改修中です。お手数ですが" + bnEsc(BLANK_NAME_CONTACT) + "までお知らせください。";
+    el.appendChild(msg);
     const toggle = document.createElement("a");
     toggle.href = "#";
     toggle.textContent = "一覧を見る";
     toggle.style.cssText = "color:#ffd98a;text-decoration:underline;";
-    const list = h("div", { class:"note-list", style:"display:none" },
-      noteTable([{ label:"商品コード" }, { label:"店" }, { label:"売上", cls:"n" }],
-        items.slice(0, 300).map(x=> [x.code, Array.from(x.stores).map(sn).join("・"), fmtJPY(Number(x.sales) || 0)])));
+    const list = document.createElement("div");
+    list.style.cssText = "display:none;margin-top:4px;max-height:220px;overflow:auto;";
+    const th = "padding:2px 8px;border-bottom:1px solid #8a6d1a;text-align:left;white-space:nowrap;";
+    const td = "padding:2px 8px;border-bottom:1px solid #5c4810;vertical-align:top;";
+    let h = '<table style="border-collapse:collapse;font-size:.74rem;margin-top:2px;"><tr>'
+      + '<th style="' + th + '">商品コード</th><th style="' + th + '">店</th><th style="' + th + '">売上</th></tr>';
+    for(const x of items.slice(0, 300)){
+      h += '<tr><td style="' + td + '">' + bnEsc(x.code) + '</td><td style="' + td + '">'
+        + bnEsc(Array.from(x.stores).map(sn).join("・")) + '</td><td style="' + td + 'text-align:right;">'
+        + Math.round(Number(x.sales) || 0).toLocaleString("ja-JP") + '</td></tr>';
+    }
+    list.innerHTML = h + "</table>";
     toggle.onclick = function(ev){
       try{
         if(ev && ev.preventDefault) ev.preventDefault();
         const open = list.style.display === "none";
         list.style.display = open ? "block" : "none";
         toggle.textContent = open ? "一覧を閉じる" : "一覧を見る";
-        if(open) stickySync();
       }catch(_){}
       return false;
     };
@@ -1563,8 +2410,37 @@ function renderBlankNameNote(ctx){
 //   🔴 分析画面を止めない（PO 2026-09-14「ポップアップで分析画面が利用できなくなるようなことがないように注意」）:
 //      alert／confirm／モーダル／画面を覆う表示は使わない。既存の警告と同じ枠に1行だけ出し、× で閉じる（その日は出さない）。
 //      CSV が無い・壊れている・0件なら何も出さない。どこで失敗しても例外を外へ出さない。
-// 元の一覧は束 t_item_name_split（開いたときに表と一緒に読む）。
+const NAME_SPLIT_CSV = `${EXPORT_BASE}/item_name_split_latest.csv`;
 const _NS = { rows: [] };
+
+function nsParseCsv(txt){
+  const out = [];
+  let row = [], f = "", q = false;
+  const s = String(txt == null ? "" : txt).replace(/^\uFEFF/, "");
+  for(let i = 0; i < s.length; i++){
+    const ch = s[i];
+    if(q){
+      if(ch === '"'){ if(s[i+1] === '"'){ f += '"'; i++; } else { q = false; } }
+      else { f += ch; }
+    } else if(ch === '"'){ q = true; }
+    else if(ch === ","){ row.push(f); f = ""; }
+    else if(ch === "\n" || ch === "\r"){
+      if(ch === "\r" && s[i+1] === "\n") i++;
+      row.push(f); f = "";
+      if(row.length > 1 || row[0] !== "") out.push(row);
+      row = [];
+    } else { f += ch; }
+  }
+  if(f !== "" || row.length){ row.push(f); out.push(row); }
+  if(out.length < 2) return [];
+  const hdr = out[0].map(h => String(h).trim());
+  return out.slice(1).map(r => { const o = {}; hdr.forEach((h, k) => { o[h] = r[k] == null ? "" : r[k]; }); return o; });
+}
+
+function nsEsc(v){
+  return String(v == null ? "" : v).replace(/[&<>"']/g,
+    c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]);
+}
 
 function nsClosedKey(n){
   const d = new Date();
@@ -1598,31 +2474,26 @@ function nsGroup(rows){
   return byCode;
 }
 
-// 表（見出しの行は枠の中で送っても残る・左の「商品コード」の列も残る＝app.css の #nameSplitPanel table）
-function nsTable(byCode){
-  const tb = h("tbody");
+function nsTableHtml(byCode){
+  let h = '<table><thead><tr><th>商品コード</th><th>届いた商品名</th><th class="n">店数</th><th>最後に売れた日</th>'
+    + '<th>その名前で届いた店</th></tr></thead><tbody>';
   let gi = 0;
   for(const [code, names] of byCode){
     const list = Array.from(names.values()).sort((a, b) => b.stores.length - a.stores.length);   // 店の多い名前から
     list.forEach((x, i) => {
-      const st = h("td", { class:"st" });
-      x.stores.forEach((s, k) => { if(k) st.appendChild(document.createTextNode("・")); st.appendChild(h("span", { text:s })); });
-      tb.appendChild(h("tr", { class:(gi % 2 ? "g1" : "g0") + (i === 0 ? " gs" : "") },
-        i === 0 ? h("td", { class:"c", rowspan:String(list.length), text:code }) : null,
-        h("td", { class:"nm", text:x.name }), h("td", { class:"n", text:String(x.stores.length) }), h("td", { class:"d", text:nsFmtDate(x.last) }),
-        st));
+      h += '<tr class="' + (gi % 2 ? "g1" : "g0") + (i === 0 ? " gs" : "") + '">';
+      if(i === 0) h += '<td class="c" rowspan="' + list.length + '">' + nsEsc(code) + '</td>';
+      h += '<td class="nm">' + nsEsc(x.name) + '</td><td class="n">' + x.stores.length + '</td><td class="d">' + nsEsc(nsFmtDate(x.last)) + '</td>'
+        + '<td class="st">' + x.stores.map(s => '<span>' + nsEsc(s) + '</span>').join("・") + '</td></tr>';
     });
     gi++;
   }
-  return h("table", { class:"nsp-tbl" },
-    h("thead", null, h("tr", null, h("th", { text:"商品コード" }), h("th", { text:"届いた商品名" }), h("th", { class:"n", text:"店数" }), h("th", { text:"最後に売れた日" }), h("th", { text:"その名前で届いた店" }))),
-    tb);
+  return h + "</tbody></table>";
 }
 
 function nsPanelClose(){
-  try{ const p = document.getElementById("nameSplitPanel"); if(p){ p.style.display = "none"; p.replaceChildren(); } }catch(_){}
+  try{ const p = document.getElementById("nameSplitPanel"); if(p){ p.style.display = "none"; p.innerHTML = ""; } }catch(_){}
   try{ const a = document.getElementById("nameSplitToggle"); if(a) a.textContent = "一覧を見る"; }catch(_){}
-  stickySync();
 }
 
 function nsPanelOpen(n, rows, dname, noScroll){
@@ -1630,22 +2501,39 @@ function nsPanelOpen(n, rows, dname, noScroll){
   if(!p) return false;
   const byCode = nsGroup(rows);
   // NAME_SPLIT_DEPT_V1: 選んでいる部門の名前を出す
-  const close = h("button", { type:"button", class:"btn btn-ghost nsp-close", text:"× 一覧を閉じる" });
-  close.onclick = function(){ nsPanelClose(); return false; };
-  p.replaceChildren(
-    h("div", { class:"nsp-head" },
-      h("span", { class:"nsp-title", text:"⚠️ 商品名が店によって違う商品" + (dname ? "（" + dname + "）" : "") }),
-      h("span", { class:"nsp-sub", text:(dname ? dname + "の" : "") + "全 " + fmtInt(n) + " 件のうち、先頭の " + fmtInt(byCode.size)
-        + " 件。商品コードごとに、届いた商品名と、その名前で届いた店を並べています（店の多い名前から）。" }),
-      close),
-    h("div", { class:"nsp-wrap" }, nsTable(byCode)));
+  p.innerHTML = '<div class="nsp-head"><span class="nsp-title">⚠️ 商品名が店によって違う商品' + (dname ? '（' + nsEsc(dname) + '）' : '') + '</span>'
+    + '<span class="nsp-sub">' + (dname ? nsEsc(dname) + 'の' : '') + '全 ' + Number(n).toLocaleString() + ' 件のうち、先頭の ' + byCode.size.toLocaleString()
+    + ' 件。商品コードごとに、届いた商品名と、その名前で届いた店を並べています（店の多い名前から）。</span>'
+    + '<button type="button" class="btn btn-ghost nsp-close">× 一覧を閉じる</button></div>'
+    + '<div class="nsp-wrap">' + nsTableHtml(byCode) + '</div>';
+  p.querySelector(".nsp-close").onclick = function(){ nsPanelClose(); return false; };
   p.style.display = "block";
-  stickySync();
   if(!noScroll){ try{ p.scrollIntoView({ block:"start", behavior:"smooth" }); }catch(_){} }
   return true;
 }
 
-// 商品（先頭ゼロを除いたコード）→ ① 部門のコード（振り分けは pos_lib.js の nsSplitByDept・裏の作業役と同じ物）
+// NAME_SPLIT_DEPT_V1（2026-11-02・PO 10/30「選択している部門だけに絞られるように」）
+//   部門は、画面が ① 部門の選択肢を作っているのと同じ商品マスタの段（hierCodesOfMaster の 1 段目）で引く。
+//   Worker でも動く（canonItem だけを使う）。部門ごとに、数（商品コードの数）と、表に出す先頭 max 件分の行を分ける。
+//   max を超えても、もう入れた商品の別の名前は入れる（NAME_SPLIT_TABLE_V1 と同じ決まり）。行は表に使う 4 列だけ返す。
+function nsSplitByDept(rows, dm, max){
+  const all = new Set(), acc = {};
+  for(const x of (rows || [])){
+    if(!x || !x.item_code || !x.store_code) continue;
+    all.add(x.item_code);
+    const d = (dm && dm[canonItem(x.item_code)]) || "";
+    const o = acc[d] || (acc[d] = { items:new Set(), keep:new Set(), kc:new Set(), rows:[] });
+    o.items.add(x.item_code);
+    const k = x.item_code + "\u0001" + x.item_name;
+    if(!o.keep.has(k)){ if(o.keep.size >= max && !o.kc.has(x.item_code)) continue; o.keep.add(k); o.kc.add(x.item_code); }
+    o.rows.push({ item_code:x.item_code, item_name:x.item_name, store_code:x.store_code, last_date:x.last_date });
+  }
+  const depts = {};
+  for(const d in acc) depts[d] = { n:acc[d].items.size, rows:acc[d].rows };
+  return { n:all.size, depts:depts };
+}
+
+// 商品（先頭ゼロを除いたコード）→ ① 部門のコード
 function nsDeptMap(){
   const dm = {};
   try{ for(const cc in state.masterCanon){ const p = state.masterCanon[cc].p; dm[cc] = (p && p[0]) || ""; } }catch(_){}
@@ -1662,20 +2550,19 @@ function nsDeptName(d){
   return o ? o.textContent : d;
 }
 // 部門を選んでいないとき: 部門ごとの数（① 部門の並び順・選択肢に無い部門は最後に）
-function nsDeptCountsNodes(){
+function nsDeptCountsHtml(){
   const D = _NS.depts || {}, seen = new Set(), parts = [];
   const s = nsDeptSel();
   for(const o of (s ? Array.from(s.options) : [])){
     if(!o.value) continue;
     seen.add(o.value);
     const x = D[o.value];
-    if(x && x.n) parts.push(o.textContent + " " + fmtInt(x.n));
+    if(x && x.n) parts.push(nsEsc(o.textContent) + " " + x.n.toLocaleString());
   }
   let other = 0;
   for(const d in D) if(!seen.has(d)) other += D[d].n;
-  if(other) parts.push("部門が付いていない商品（新しい分類が未設定） " + fmtInt(other));
-  // 部門の名前と数の途中では折り返さない
-  return parts.flatMap((x, i) => (i ? ["・"] : []).concat([h("span", { style:"white-space:nowrap", text:x })]));
+  if(other) parts.push("部門が付いていない商品（新しい分類が未設定） " + other.toLocaleString());
+  return parts.map(x => '<span style="white-space:nowrap">' + x + '</span>').join("・");   // 部門の名前と数の途中では折り返さない
 }
 
 // ① 部門が変わった（onHierChange(0) から）→ 数と一覧をその部門に替える。開いていた一覧はその部門の一覧に替える
@@ -1721,18 +2608,22 @@ function renderNameSplitNote(){
     const cur = dept ? ((_NS.depts || {})[dept] || { n:0, rows:[] }) : null;
     const n = dept ? cur.n : N;
     const dname = dept ? nsDeptName(dept) : "";
-    const head = (dept ? dname + " で" : "") + "商品名が店によって違う商品";
+    const head = (dept ? nsEsc(dname) + " で" : "") + "商品名が店によって違う商品";
     let closed = false;
     try{ closed = window.localStorage.getItem(nsClosedKey(N)) === "1"; }catch(_){ closed = false; }
     if(_NS.folded != null) closed = _NS.folded;   // NAME_SPLIT_TABLE_V1: この画面で押した方を優先（保存できないときも）
     if(!N || !n || !_NS.depts){ el.style.display = "none"; nsPanelClose(); return; }
     if(!dept) nsPanelClose();                        // 部門を選んでいないときは一覧を出さない
-    el.replaceChildren();
+    el.innerHTML = "";
     el.style.padding = closed ? ".3rem .7rem" : ".55rem .7rem";
     if(closed){
       // NAME_SPLIT_TABLE_V1: × で閉じたら消さずに1行だけ残す。押すとまた開く（PO 10/29）
-      const bar = h("a", { href:"#", id:"nameSplitReopen", title:"お知らせを開く", style:"display:block;color:#ffd98a;text-decoration:none;" },
-        "⚠️ " + head + " " + fmtInt(n) + " 件　", h("span", { style:"text-decoration:underline", text:"▸ 開く" }));
+      const bar = document.createElement("a");
+      bar.href = "#";
+      bar.id = "nameSplitReopen";
+      bar.title = "お知らせを開く";
+      bar.style.cssText = "display:block;color:#ffd98a;text-decoration:none;";
+      bar.innerHTML = "⚠️ " + head + " " + n.toLocaleString() + " 件　<span style=\"text-decoration:underline\">▸ 開く</span>";
       bar.onclick = function(ev){ try{ if(ev && ev.preventDefault) ev.preventDefault(); }catch(_){} nsOpenNote(N); return false; };
       el.appendChild(bar);
       el.style.display = "block";
@@ -1745,17 +2636,18 @@ function renderNameSplitNote(){
     close.style.cssText = "float:right;border:none;background:transparent;cursor:pointer;font-size:1rem;line-height:1;color:#ffd98a;padding:0 2px;";
     close.onclick = function(){ nsCloseNote(N); return false; };
     el.appendChild(close);
+    const msg = document.createElement("div");
     if(!dept){
-      el.appendChild(h("div", null,
-        "⚠️ ", bold(head + "が " + fmtInt(n) + " 件あります"), h("br"),
-        "部門ごと: ", nsDeptCountsNodes(), h("br"),
-        h("span", { id:"nameSplitHint", text:"① 部門を選ぶと、その部門の商品の数と一覧が出ます。" })));
+      msg.innerHTML = "⚠️ <b>" + head + "が " + n.toLocaleString() + " 件あります</b><br>"
+        + "部門ごと: " + nsDeptCountsHtml() + "<br>"
+        + "<span id=\"nameSplitHint\">① 部門を選ぶと、その部門の商品の数と一覧が出ます。</span>";
+      el.appendChild(msg);
       el.style.display = "block";
       return;
     }
-    el.appendChild(h("div", null,
-      "⚠️ ", bold(head + "が " + fmtInt(n) + " 件あります"), h("br"),
-      "各店のご担当またはバイヤーで、POS の登録名のご確認をお願いします（配信側の変換で違って見えることもあります）。"));
+    msg.innerHTML = "⚠️ <b>" + head + "が " + n.toLocaleString() + " 件あります</b><br>"
+      + "各店のご担当またはバイヤーで、POS の登録名のご確認をお願いします（配信側の変換で違って見えることもあります）。";
+    el.appendChild(msg);
     const toggle = document.createElement("a");
     toggle.href = "#";
     toggle.id = "nameSplitToggle";
@@ -1778,31 +2670,18 @@ function renderNameSplitNote(){
   }catch(e){ /* 表示の補助なので、失敗しても画面は止めない */ }
 }
 
-// ABC_BG_WORKER_V1: 15万行は画面の外（裏の作業役 pos_worker.js・同じ置き場のファイル）で読み分ける。
-//   作業役には CSV の字と部門の対応だけを渡す（窓口の札は渡さない）。作業役が使えないときは、この画面で読み分ける。
-// NAME_SPLIT_DEPT_V1: 受け取るのは、全部の数（n）と、部門ごとの数と表に出す先頭300件分の行だけ（部門を替えても読み直さない）
-let _posWorker = null, _posWorkerSeq = 0;
-function workerRun(kind, payload){
-  return new Promise((resolve, reject)=>{
-    try{
-      if(!_posWorker) _posWorker = new Worker("pos_worker.js?v=" + encodeURIComponent((window.POS_CONFIG && POS_CONFIG.build) || ""));
-    }catch(e){ reject(e); return; }
-    const id = ++_posWorkerSeq;
-    const w = _posWorker;
-    const done = (ev)=>{ const m = ev.data || {}; if(m.id !== id) return; w.removeEventListener("message", done); w.removeEventListener("error", fail); if(m.ok) resolve(m.data); else reject(new Error(m.error || "worker")); };
-    const fail = (ev)=>{ w.removeEventListener("message", done); w.removeEventListener("error", fail); try{ ev.preventDefault(); }catch(_){} _posWorker = null; reject(new Error("worker")); };
-    w.addEventListener("message", done); w.addEventListener("error", fail);
-    w.postMessage(Object.assign({ id, kind }, payload));
-  });
-}
-async function loadNameSplitNote(text){
-  if(text == null) return;                                    // 一覧が無い（今までの !r.ok と同じ）
+async function loadNameSplitNote(){
+  // ABC_BG_WORKER_V1: 15万行は画面の外（Worker）で読む。
+  // NAME_SPLIT_DEPT_V1: 受け取るのは、全部の数（n）と、部門ごとの数と表に出す先頭300件分の行だけ（部門を替えても読み直さない）
   const dmap = nsDeptMap();
   let d;
-  try{ d = await workerRun("names", { text: text, max: 300, dmap: dmap }); }catch(e){ d = undefined; }
+  try{ d = await bgWork("names", { url: bgAbs(_bust(NAME_SPLIT_CSV)), max: 300, dmap: dmap }); }catch(e){ d = undefined; }
+  if(d === null) return;                                      // 一覧が無い（今までの !r.ok と同じ）
   if(d){ _NS.n = d.n; _NS.depts = d.depts; renderNameSplitNote(); return; }
   try{
-    const s = nsSplitByDept(parseCsv(text), dmap, 300);
+    const r = await fetch(_bust(NAME_SPLIT_CSV), { cache:"no-cache" });
+    if(!r || !r.ok) return;
+    const s = nsSplitByDept(nsParseCsv(await r.text()), dmap, 300);
     _NS.n = s.n; _NS.depts = s.depts;
     renderNameSplitNote();
   }catch(e){ /* 一覧が無くても画面は動かす */ }
@@ -1816,7 +2695,7 @@ async function loadNameSplitNote(text){
 //   出す条件は、廃棄の手動補正のお知らせ（renderWasteOverrideNote）と同じ:「選択中の期間に入っている」かつ「選択中の集計範囲の店である」。
 //   🔴 分析画面を止めない: alert／confirm／モーダル／画面を覆う表示は使わない。既存の警告と同じ枠に出し、× で閉じる（その日は出さない）。
 //      CSV が無い・壊れている・0件なら何も出さない。どこで失敗しても例外を外へ出さない。
-// 元の一覧は束 t_data_gap_notice（開いたときに表と一緒に読む）。
+const DATA_GAP_CSV = `${EXPORT_BASE}/data_gap_notice_latest.csv`;
 
 function dgHm(v){
   const s = String(v == null ? "" : v).trim();
@@ -1843,7 +2722,7 @@ function dgClosedKey(sig){
 }
 
 function dgHideNote(){
-  try{ const el = document.getElementById("dataGapNote"); if(el){ el.style.display = "none"; el.replaceChildren(); } }catch(_){}
+  try{ const el = document.getElementById("dataGapNote"); if(el){ el.style.display = "none"; el.innerHTML = ""; } }catch(_){}
 }
 
 function renderDataGapNote(ctx){
@@ -1869,7 +2748,7 @@ function renderDataGapNote(ctx){
     const fd = (d)=> d.slice(0,4)+"/"+d.slice(4,6)+"/"+d.slice(6,8);
     const nStore = new Set(hit.map(r=>normCode(r.store_code))).size;
     const nDay = new Set(hit.map(r=>String(r.date_key).trim())).size;
-    el.replaceChildren();
+    el.innerHTML = "";
     const close = document.createElement("button");
     close.type = "button";
     close.textContent = "×";
@@ -1877,27 +2756,34 @@ function renderDataGapNote(ctx){
     close.style.cssText = "float:right;border:none;background:transparent;cursor:pointer;font-size:1rem;line-height:1;color:#ffd98a;padding:0 2px;";
     close.onclick = function(){ try{ window.localStorage.setItem(dgClosedKey(sig), "1"); }catch(_){} dgHideNote(); return false; };
     el.appendChild(close);
-    el.appendChild(h("div", null,
-      "⚠️ ", bold("届いたデータが一部欠けている日があります（" + nStore + "店・" + nDay + "日）"), h("br"),
-      "閉店前の時間帯の売上が入っていません。配信元に出し直しを依頼中です。届きしだい自動で直ります。"));
+    const msg = document.createElement("div");
+    msg.innerHTML = "⚠️ <b>届いたデータが一部欠けている日があります（" + nStore + "店・" + nDay + "日）</b><br>"
+      + "閉店前の時間帯の売上が入っていません。配信元に出し直しを依頼中です。届きしだい自動で直ります。";
+    el.appendChild(msg);
     const toggle = document.createElement("a");
     toggle.href = "#";
     toggle.textContent = "一覧を見る";
     toggle.style.cssText = "color:#ffd98a;text-decoration:underline;";
-    // 左の枠は幅がせまい。時間帯の列は折り返す（横にスクロールしないと読めない、を避ける）
-    const box = h("div", { class:"note-list", style:"display:none" },
-      noteTable([{ label:"店" }, { label:"販売日" }, { label:"欠けている時間帯", cls:"wrap" }],
-        hit.slice(0, 300).map(r=>{
-          const st = state.stores[normCode(r.store_code)];
-          return [st ? st.name : ("店舗" + r.store_code), fd(String(r.date_key).trim()), dgGapText(r)];
-        })));
+    const box = document.createElement("div");
+    box.style.cssText = "display:none;margin-top:4px;max-height:220px;overflow:auto;";
+    const th = "padding:2px 8px;border-bottom:1px solid #8a6d1a;text-align:left;white-space:nowrap;";
+    const td = "padding:2px 8px;border-bottom:1px solid #5c4810;vertical-align:top;white-space:nowrap;";
+    let h = '<table style="border-collapse:collapse;font-size:.74rem;margin-top:2px;"><tr>'
+      + '<th style="' + th + '">店</th><th style="' + th + '">販売日</th><th style="' + th + '">欠けている時間帯</th></tr>';
+    for(const r of hit.slice(0, 300)){
+      const st = state.stores[normCode(r.store_code)];
+      const nm = st ? st.name : ("店舗" + r.store_code);
+      // 左の枠は幅がせまい。時間帯の列は折り返す（横にスクロールしないと読めない、を避ける）
+      h += '<tr><td style="' + td + '">' + nsEsc(nm) + '</td><td style="' + td + '">' + nsEsc(fd(String(r.date_key).trim()))
+        + '</td><td style="' + td + 'white-space:normal;">' + nsEsc(dgGapText(r)) + "</td></tr>";
+    }
+    box.innerHTML = h + "</table>";
     toggle.onclick = function(ev){
       try{
         if(ev && ev.preventDefault) ev.preventDefault();
         const open = box.style.display === "none";
         box.style.display = open ? "block" : "none";
         toggle.textContent = open ? "一覧を閉じる" : "一覧を見る";
-        if(open) stickySync();
       }catch(_){}
       return false;
     };
@@ -1916,7 +2802,7 @@ function renderDataGapNote(ctx){
 //   出す条件は、廃棄の手動補正のお知らせと同じ:「選択中の期間に販売日が入っている」かつ「選択中の集計範囲の店である」（scopeStores）。
 //   🔴 分析画面を止めない: alert／confirm／モーダル／画面を覆う表示は使わない。既存の警告と同じ枠に出し、× で閉じる（その日・同じ中身は出さない）。
 //      CSV が無い・壊れている・0件なら何も出さない。どこで失敗しても例外を外へ出さない。
-// 元の一覧は束 t_waste_excluded（開いたときに表と一緒に読む）。
+const WASTE_EXCL_CSV = `${EXPORT_BASE}/waste_excluded_latest.csv`;
 
 function wxClosedKey(sig){
   const d = new Date();
@@ -1924,7 +2810,7 @@ function wxClosedKey(sig){
 }
 
 function wxHideNote(){
-  try{ const el = document.getElementById("wasteExclNote"); if(el){ el.style.display = "none"; el.replaceChildren(); } }catch(_){}
+  try{ const el = document.getElementById("wasteExclNote"); if(el){ el.style.display = "none"; el.innerHTML = ""; } }catch(_){}
 }
 
 // WASTE_ITEM_ALL_V1: 一覧（waste_excluded_latest.csv）は 店×日 の全部門の額で、部門を持たない。
@@ -1955,7 +2841,7 @@ function renderWasteExclNote(ctx){
     if(!hit.length || closed){ wxHideNote(); return; }
     const fd = (d)=> d.slice(0,4)+"/"+d.slice(4,6)+"/"+d.slice(6,8);
     const amt = hit.reduce((s,r)=> s + (Number(r.waste_amount) || 0), 0);
-    el.replaceChildren();
+    el.innerHTML = "";
     const close = document.createElement("button");
     close.type = "button";
     close.textContent = "×";
@@ -1963,27 +2849,34 @@ function renderWasteExclNote(ctx){
     close.style.cssText = "float:right;border:none;background:transparent;cursor:pointer;font-size:1rem;line-height:1;color:#8fd8ff;padding:0 2px;";
     close.onclick = function(){ try{ window.localStorage.setItem(wxClosedKey(sig), "1"); }catch(_){} wxHideNote(); return false; };
     el.appendChild(close);
-    el.appendChild(h("div", null,
-      "ℹ️ ", bold("売上のデータが届いていない日の廃棄は、廃棄・ロスの合計と率に入れていません（" + hit.length + "店×日・廃棄 " + fmtJPY(amt) + "円" + (wxAllDeptNote(ctx) ? "・全部門の額" : "") + "）"), h("br"),
-      "データが届くと、次の朝に自動で合計へ戻ります。"));
+    const msg = document.createElement("div");
+    msg.innerHTML = "ℹ️ <b>売上のデータが届いていない日の廃棄は、廃棄・ロスの合計と率に入れていません（" + hit.length + "店×日・廃棄 " + fmtJPY(amt) + "円" + (wxAllDeptNote(ctx) ? "・全部門の額" : "") + "）</b><br>"
+      + "データが届くと、次の朝に自動で合計へ戻ります。";
+    el.appendChild(msg);
     const toggle = document.createElement("a");
     toggle.href = "#";
     toggle.textContent = "一覧を見る";
     toggle.style.cssText = "color:#8fd8ff;text-decoration:underline;";
-    const rows = hit.slice(0, 300).map(r=>{
+    const box = document.createElement("div");
+    box.style.cssText = "display:none;margin-top:4px;max-height:220px;overflow:auto;";
+    const th = "padding:2px 8px;border-bottom:1px solid #1a6d8a;text-align:left;white-space:nowrap;";
+    const td = "padding:2px 8px;border-bottom:1px solid #134a5c;vertical-align:top;white-space:nowrap;";
+    let h = '<table style="border-collapse:collapse;font-size:.74rem;margin-top:2px;"><tr>'
+      + '<th style="' + th + '">店</th><th style="' + th + '">販売日</th><th style="' + th + 'text-align:right;">廃棄額</th></tr>';
+    for(const r of hit.slice(0, 300)){
       const st = state.stores[normCode(r.store_code)];
-      return [st ? st.name : ("店舗" + r.store_code), fd(String(r.sale_date).trim()), fmtJPY(Number(r.waste_amount) || 0) + "円"];
-    });
-    if(hit.length > 300) rows.push(["ほか " + (hit.length - 300) + " 件", "", ""]);
-    const box = h("div", { class:"note-list wx", style:"display:none" },
-      noteTable([{ label:"店" }, { label:"販売日" }, { label:"廃棄額", cls:"n" }], rows, "b"));
+      const nm = st ? st.name : ("店舗" + r.store_code);
+      h += '<tr><td style="' + td + '">' + nsEsc(nm) + '</td><td style="' + td + '">' + nsEsc(fd(String(r.sale_date).trim()))
+        + '</td><td style="' + td + 'text-align:right;">' + nsEsc(fmtJPY(Number(r.waste_amount) || 0) + "円") + "</td></tr>";
+    }
+    if(hit.length > 300) h += '<tr><td colspan="3" style="' + td + '">ほか ' + (hit.length - 300) + " 件</td></tr>";
+    box.innerHTML = h + "</table>";
     toggle.onclick = function(ev){
       try{
         if(ev && ev.preventDefault) ev.preventDefault();
         const open = box.style.display === "none";
         box.style.display = open ? "block" : "none";
         toggle.textContent = open ? "一覧を閉じる" : "一覧を見る";
-        if(open) stickySync();
       }catch(_){}
       return false;
     };
@@ -2004,11 +2897,11 @@ function renderLegacyNote(ctx){
   if(!yms.length){ el.style.display="none"; el.textContent=""; return; }
   const f = (ym)=> ym.slice(0,4)+"年"+String(Number(ym.slice(4,6)))+"月";
   const range = yms.length===1 ? f(yms[0]) : (f(yms[0])+"〜"+f(yms[yms.length-1]));
-  el.replaceChildren(
-    "⚠️ ", bold(range+" は旧集計のデータです"), "（商品名の付け直しが未反映の月）。", h("br"),
-    "この期間は商品名が古いだけでなく、", bold("同じ商品コードを使う別商品の売上・廃棄が1行に合算されたまま"), "です。",
-    "順次新しい集計へ更新されます。", h("br"),
-    h("span", { style:"opacity:.85", text:"※同じ店で商品コードが別商品に付け替えられた場合、旧商品の実績も新しい商品名に含まれます（改名と区別できないため）。" }));
+  el.innerHTML =
+    "⚠️ <b>"+range+" は旧集計のデータです</b>（商品名の付け直しが未反映の月）。<br>"+
+    "この期間は商品名が古いだけでなく、<b>同じ商品コードを使う別商品の売上・廃棄が1行に合算されたまま</b>です。"+
+    "順次新しい集計へ更新されます。<br>"+
+    "<span style=\"opacity:.85\">※同じ店で商品コードが別商品に付け替えられた場合、旧商品の実績も新しい商品名に含まれます（改名と区別できないため）。</span>";
   el.style.display="block";
 }
 
@@ -2223,26 +3116,16 @@ function renderThrList(){
   const storeLbl = state.adminEditing ? "管理者デフォルト（編集中）" : "自分の設定";
   const base=store.__base__;
   const baseTxt = base ? `ロス ${base.lb}/${base.ly}/${base.lr}・廃棄 ${base.wb}/${base.wy}/${base.wr}` : "組込既定 5/15/20・0/1/2";
-  const out=[];
-  out.push(h("div", { style:"margin-bottom:.25rem;color:var(--muted)" }, "編集対象: ", h("b", { style:"color:var(--brand)", text:storeLbl }), "　全体の既定: "+baseTxt));
-  out.push(h("div", { style:"margin-bottom:.25rem;color:#166534;font-size:.78rem" }, "※色分けは", bold("部門/カテゴリ別の組込み既定"), "（農産 0/2/5・畜産/水産 生鮮 3/8/13・塩干/加工肉/日配/グロッサリー 0/3/8・惣菜 5/15/20 ほか）を自動適用。個別に上書き保存も可能です。"));
-  out.push(h("div", { style:"margin-bottom:.25rem;color:#991b1b;font-size:.78rem" }, "🚨 全部門共通：ロス率/値引率が", bold("30%超"), "の行は「販促方法要検討」として緊急ハイライトします。"));
+  let html = `<div style="margin-bottom:.25rem;color:var(--muted)">編集対象: <b style="color:var(--brand)">${storeLbl}</b>　全体の既定: ${baseTxt}</div>`;
+  html += `<div style="margin-bottom:.25rem;color:#166534;font-size:.78rem">※色分けは<b>部門/カテゴリ別の組込み既定</b>（農産 0/2/5・畜産/水産 生鮮 3/8/13・塩干/加工肉/日配/グロッサリー 0/3/8・惣菜 5/15/20 ほか）を自動適用。個別に上書き保存も可能です。</div>`;
+  html += `<div style="margin-bottom:.25rem;color:#991b1b;font-size:.78rem">🚨 全部門共通：ロス率/値引率が<b>30%超</b>の行は「販促方法要検討」として緊急ハイライトします。</div>`;
   // 通常時は管理者デフォルトが「不足分の既定」として効くことを明示
-  if(!state.adminEditing){ const an=Object.keys(state.thrAdmin||{}).length; if(an) out.push(h("div", { style:"margin-bottom:.25rem;color:#9a3412;font-size:.78rem", text:`※未設定の箇所には管理者デフォルト（${an}件設定済）が適用されます` })); }
+  if(!state.adminEditing){ const an=Object.keys(state.thrAdmin||{}).length; if(an) html += `<div style="margin-bottom:.25rem;color:#9a3412;font-size:.78rem">※未設定の箇所には管理者デフォルト（${an}件設定済）が適用されます</div>`; }
   const keys=Object.keys(store).filter(k=>k!=="__base__");
-  if(!keys.length) out.push(h("span", { style:"color:var(--muted)", text:"部門/中分類/小分類/クラス別の個別保存はありません" }));
-  else {
-    out.push("個別保存: ");
-    keys.forEach((k,i)=>{
-      const v=store[k];
-      const del=h("a", { href:"#", class:"thr-del", style:"color:#dc2626;margin-left:.3rem;text-decoration:none", title:"この保存を消す", text:"×" });
-      del.addEventListener("click",(e)=>{ e.preventDefault(); const s=activeThrStore(); delete s[k]; persistActiveThr(); renderThrList(); if(state.result) renderResult(); });
-      if(i) out.push(" ");
-      out.push(h("span", { style:"background:#eff6ff;border:1px solid #dbeafe;border-radius:6px;padding:.05rem .4rem;margin:.1rem;display:inline-block" },
-        `${thrKeyLabel(k)}（ロス${v.lb}/${v.ly}/${v.lr}・廃棄${v.wb}/${v.wy}/${v.wr}）`, del));
-    });
-  }
-  el.replaceChildren(...out);
+  if(!keys.length){ html += '<span style="color:var(--muted)">部門/中分類/小分類/クラス別の個別保存はありません</span>'; }
+  else html += "個別保存: " + keys.map(k=>{ const v=store[k]; return `<span style="background:#eff6ff;border:1px solid #dbeafe;border-radius:6px;padding:.05rem .4rem;margin:.1rem;display:inline-block">${thrKeyLabel(k)}（ロス${v.lb}/${v.ly}/${v.lr}・廃棄${v.wb}/${v.wy}/${v.wr}）<a href="#" data-k="${k}" class="thr-del" style="color:#dc2626;margin-left:.3rem;text-decoration:none">×</a></span>`; }).join(" ");
+  el.innerHTML=html;
+  el.querySelectorAll(".thr-del").forEach(a=>a.addEventListener("click",(e)=>{ e.preventDefault(); const s=activeThrStore(); delete s[e.target.dataset.k]; persistActiveThr(); renderThrList(); if(state.result) renderResult(); }));
 }
 function bindThrSave(){
   document.getElementById("thrAdminBtn").addEventListener("click", enterAdminEdit);
@@ -2280,38 +3163,37 @@ function renderResult(){
   // 合計バナー（結果ヘッダに大きく表示）
   const T=r.total;
   const lossHl = rateClass(T.lossRate,"loss",defThr());
-  const tile=(lbl,val,cls,big)=> h("div", { class:"tb-tile"+(big?" tb-big":"")+" "+(cls||"") }, h("div", { class:"tb-lbl", text:lbl }), h("div", { class:"tb-val" }, val));
+  const tile=(lbl,val,cls,big)=>`<div class="tb-tile${big?' tb-big':''} ${cls||''}"><div class="tb-lbl">${lbl}</div><div class="tb-val">${val}</div></div>`;
   const tb=document.getElementById("totalBanner"); tb.style.display="";
-  tb.replaceChildren(
-    h("div", { class:"tb-head" }, `📌 ${rangeLabel(r.ctx)}・合計 `, h("span", { class:"tb-sub", text:`対象 ${r.days}日・${aggL}` })),
-    h("div", { class:"tb-grid" },
-      tile("売上", "¥"+fmtJPY(valByAgg(T.sales)), ""),
-      tile("販売数", fmtQ(valByAgg(T.qty)), ""),
-      tile("ロス率", fmtPct(T.lossRate), lossHl, true),
-      tile("値引率", fmtPct(T.discRate), ""),
-      tile("廃棄率", fmtPct(T.wasteRate), ""),
-      tile("ロス額", ["¥"+fmtJPY(valByAgg(T.loss)), h("span", { class:"tb-bd", text:`値引 ${fmtJPY(valByAgg(T.disc))}／廃棄 ${fmtJPY(valByAgg(T.waste))}` })], "")));
+  tb.innerHTML =
+    `<div class="tb-head">📌 ${rangeLabel(r.ctx)}・合計 <span class="tb-sub">対象 ${r.days}日・${aggL}</span></div>`+
+    `<div class="tb-grid">`+
+      tile("売上", "¥"+fmtJPY(valByAgg(T.sales)), "")+
+      tile("販売数", fmtQ(valByAgg(T.qty)), "")+
+      tile("ロス率", fmtPct(T.lossRate), lossHl, true)+
+      tile("値引率", fmtPct(T.discRate), "")+
+      tile("廃棄率", fmtPct(T.wasteRate), "")+
+      tile("ロス額", "¥"+fmtJPY(valByAgg(T.loss))+`<span class="tb-bd">値引 ${fmtJPY(valByAgg(T.disc))}／廃棄 ${fmtJPY(valByAgg(T.waste))}</span>`, "")+
+    `</div>`;
 
   // テーブル：順位｜区分｜名称｜月〜日(数量)｜合計数量｜売上金額｜ロス率｜値引率｜廃棄率
-  //   名称の列（左から3つ目）は、横に送っても左に残る（app.css の #tbl .big）。見出しの行は枠の上に残る。
   const valL = state.agg==="avg" ? "1日平均" : "合計";
-  document.querySelector("#tbl thead").replaceChildren(h("tr", null,
-    h("th", { text:"順位" }), h("th", { text:"区分" }), h("th", { class:"big", text:`${levelLabel(r.level)}名` }),
-    WD_ORDER.map(idx=> h("th", { class:"num wd", text:WD_LABEL[idx] })),
-    h("th", { class:"num", text:`合計数量(${valL})` }), h("th", { class:"num", text:`売上金額(${valL})` }),
-    h("th", { class:"rate", text:"ロス率" }), h("th", { class:"rate", text:"値引率" }), h("th", { class:"rate", text:"廃棄率" })));
+  const wdTh = WD_ORDER.map(idx=>`<th class="num wd">${WD_LABEL[idx]}</th>`).join("");
+  document.querySelector("#tbl thead").innerHTML =
+    `<tr><th>順位</th><th>区分</th><th>${levelLabel(r.level)}名</th>`+ wdTh +
+    `<th class="num">合計数量(${valL})</th><th class="num">売上金額(${valL})</th>`+
+    `<th class="rate">ロス率</th><th class="rate">値引率</th><th class="rate">廃棄率</th></tr>`;
   const hasDQ = !!(r.ctx && r.ctx.hasDiscQty); // 値引数量が取れるのは商品レベルのみ（loss_uiに列なし）
   const wdCount = (r.ctx && r.ctx.wdCount) || [1,1,1,1,1,1,1];
   const wdVal = (g,idx)=>{ const v=g.wd?g.wd[idx]:0; return state.agg==="avg" ? (wdCount[idx]>0?v/wdCount[idx]:0) : v; }; // 平均=その曜日の平均
-  const td = (cls, style, ...kids)=>{ const e=h("td", cls ? { class:cls } : null, ...kids); if(style) e.style.cssText=style; return e; };
-  const emgBadge = ()=> h("span", { class:"emg-badge", text:"🚨販促方法要検討" });
-  const rowEl = (g, rank, isTotal, ri)=>{
+  const rowHtml = (g, rank, isTotal, ri)=>{
+    const cl=isTotal?' class="total-row"':'';
     const nr = !isTotal && !!g.noRank;   // ABC_CLS_RULES_V1: 判定外＝順位・区分・色なし
-    const rk = isTotal ? "" : (nr ? h("span", { class:"nr-tag", text:"対象外" }) : String(rank));
-    const abc = (isTotal||nr) ? "" : h("span", { class:"abc-"+g.abc, text:g.abc });
+    const rk = isTotal?'':(nr?'<span class="nr-tag">対象外</span>':rank);
+    const abc = (isTotal||nr)?'':`<span class="abc-${g.abc}">${g.abc}</span>`;
     // 緊急対策：ロス率 or 値引率 が30%超（全部門共通）→ 濃い赤＋「販促方法要検討」バッジ
     const emg = !isTotal && !nr && ((isFinite(g.lossRate)&&g.lossRate>EMERGENCY_RATE) || (isFinite(g.discRate)&&g.discRate>EMERGENCY_RATE));
-    const nm = isTotal ? "合計" : [h("span", { class:"nm-txt", text:g.name||"", dataset:(r.level==="item" && g.key) ? { code:String(g.key) } : null }), emg ? emgBadge() : null];
+    const nm = isTotal?'合計':`<span class="nm-txt">${escapeHtml(g.name||"")}</span>`+(emg?'<span class="emg-badge">🚨販促方法要検討</span>':'');
     // 行の地色＝ロス率の判定（順位〜ロス率まで）。値引率はロス系閾値、廃棄率は廃棄専用閾値で個別着色。
     // 閾値は部門/カテゴリ/クラス別の保存があればそれを使用（無ければ全体の既定）。
     const v = isTotal ? defThr() : thrValues(g, r.level);
@@ -2320,39 +3202,37 @@ function renderResult(){
       const qs = show ? fmtQ(valByAgg(qty)) : "—";
       const emgCell = (metric==="loss" && isFinite(rate) && rate>EMERGENCY_RATE);  // ロス率/値引率30%超＝緊急
       const bg = nr ? "" : (emgCell ? "background:#fca5a5;" : hlStyle(rateClass(rate,metric,v)));
-      return td("rate", bg, fmtPct(rate), h("span", { class:"sub", text:`${fmtJPY(valByAgg(amt))}円・${qs}` }));
+      return `<td class="rate" style="${bg}">${fmtPct(rate)}<span class="sub">${fmtJPY(valByAgg(amt))}円・${qs}</span></td>`;
     };
-    return h("tr", isTotal ? { class:"total-row", dataset:{ total:"1" } } : { dataset:{ ri:String(ri!=null?ri:rank-1) } },
-      td(null, rowBg, rk), td(null, rowBg, abc), td("big", rowBg, nm),
-      WD_ORDER.map(idx=> td("num wd", rowBg, fmtQ(wdVal(g,idx)))),
-      td("num", rowBg, fmtQ(valByAgg(g.qty))),
-      td("num", rowBg, fmtJPY(valByAgg(g.sales))),
-      rcell(g.lossRate, g.loss, (g.dqty||0)+(g.wqty||0), hasDQ, "loss"),
-      rcell(g.discRate, g.disc, g.dqty||0, hasDQ, "loss"),
-      rcell(g.wasteRate, g.waste, g.wqty, true, "waste"));
+    const wdCells = WD_ORDER.map(idx=>`<td class="num wd" style="${rowBg}">${fmtQ(wdVal(g,idx))}</td>`).join("");
+    return `<tr${cl}${isTotal?' data-total="1"':` data-ri="${ri!=null?ri:rank-1}"`}>`+
+      `<td style="${rowBg}">${rk}</td><td style="${rowBg}">${abc}</td><td class="big" style="${rowBg}">${nm}</td>`+
+      wdCells+
+      `<td class="num" style="${rowBg}">${fmtQ(valByAgg(g.qty))}</td>`+
+      `<td class="num" style="${rowBg}">${fmtJPY(valByAgg(g.sales))}</td>`+
+      rcell(g.lossRate, g.loss, (g.dqty||0)+(g.wqty||0), hasDQ, "loss")+
+      rcell(g.discRate, g.disc, g.dqty||0, hasDQ, "loss")+
+      rcell(g.wasteRate, g.waste, g.wqty, true, "waste")+`</tr>`;
   };
   // グループ小計行（列に揃えた小見出し＝そのグループ＝クラス/部門 の合計を併記・閾値色付き）
   // ABC_LEVELS_V1: 小計行の単位も段の名前から。
   const grpUnit = r.level==="item" ? "商品"
     : ((HIER.levels[hierLevelIndex(r.level)-1]||{}).label || "件");
-  const clsHeadEl = (grp, gi)=>{
+  const clsHeadHtml = (grp, gi)=>{
     // ABC_GROUPBY_V1(S4): 段を**数値で**渡す。旧は4段パスの先頭3つを dept/cat/cls へ
     //   詰め直しており、まとめる段と閾値の段がずれていた。
     const v=thrValues({ path:grp.path||[] }, grp.byDepth); const Tg=grp.agg;
     const gnr = !!(state.clsRules && HIER.isNew && grp.path && grp.path[1] && state.clsRules.noRank.has(grp.path[0]+"|"+grp.path[1]));   // ABC_CLS_RULES_V1
     const gemg = !gnr && (isFinite(Tg.lossRate)&&Tg.lossRate>EMERGENCY_RATE)||(isFinite(Tg.discRate)&&Tg.discRate>EMERGENCY_RATE);
-    const rc=(rate,amt,metric)=>{ const emgCell=(metric==="loss"&&isFinite(rate)&&rate>EMERGENCY_RATE); const bg=gnr?"":(emgCell?"background:#fca5a5;":hlStyle(rateClass(rate,metric,v))); return td("rate", bg, fmtPct(rate), h("span", { class:"sub", text:`${fmtJPY(valByAgg(amt))}円` })); };
-    return h("tr", { class:"cls-head", dataset:{ grp:String(gi) } },
-      td("ch-rk", "", "▣"), td(null, ""),
-      td("big", "", h("span", { class:"nm-txt", text:grp.name }), h("span", { class:"ch-sub", text:`${grp.rows.length}${grpUnit}` }), gemg ? emgBadge() : null),
-      WD_ORDER.map(idx=> td("num wd", "", fmtQ(wdVal(Tg,idx)))),
-      td("num", "", fmtQ(valByAgg(Tg.qty))),
-      td("num", "", fmtJPY(valByAgg(Tg.sales))),
-      rc(Tg.lossRate,Tg.loss,"loss"), rc(Tg.discRate,Tg.disc,"loss"), rc(Tg.wasteRate,Tg.waste,"waste"));
+    const rc=(rate,amt,metric)=>{ const emgCell=(metric==="loss"&&isFinite(rate)&&rate>EMERGENCY_RATE); const bg=gnr?"":(emgCell?"background:#fca5a5;":hlStyle(rateClass(rate,metric,v))); return `<td class="rate" style="${bg}">${fmtPct(rate)}<span class="sub">${fmtJPY(valByAgg(amt))}円</span></td>`; };
+    const wd=WD_ORDER.map(idx=>`<td class="num wd">${fmtQ(wdVal(Tg,idx))}</td>`).join("");
+    return `<tr class="cls-head" data-grp="${gi}"><td class="ch-rk">▣</td><td></td>`+
+      `<td class="big"><span class="nm-txt">${escapeHtml(grp.name)}</span><span class="ch-sub">${grp.rows.length}${grpUnit}</span>${gemg?'<span class="emg-badge">🚨販促方法要検討</span>':''}</td>`+ wd+
+      `<td class="num">${fmtQ(valByAgg(Tg.qty))}</td>`+
+      `<td class="num">${fmtJPY(valByAgg(Tg.sales))}</td>`+
+      rc(Tg.lossRate,Tg.loss,"loss")+rc(Tg.discRate,Tg.disc,"loss")+rc(Tg.wasteRate,Tg.waste,"waste")+`</tr>`;
   };
-  const capRow = (t)=> h("tr", null, h("td", { colspan:"15", style:"text-align:center;color:#991b1b", text:t }));
-  const frag = document.createDocumentFragment();
-  frag.appendChild(rowEl(r.total, "", true));
+  let html = rowHtml(r.total, "", true);
   const CAP=1000;
   if(r.grouped){
     // グループ別ABC：グループ小計行（合計併記）＋グループ内で順位リセット
@@ -2360,68 +3240,47 @@ function renderResult(){
     for(let gi=0; gi<r.grouped.length; gi++){
       const grp=r.grouped[gi];
       if(shown>=CAP) break;
-      frag.appendChild(clsHeadEl(grp, gi));
+      html += clsHeadHtml(grp, gi);
       let rank=1;
-      for(const g of grp.rows){ if(shown>=CAP) break; frag.appendChild(rowEl(g, rank, false, flat)); rank++; flat++; shown++; }
+      for(const g of grp.rows){ if(shown>=CAP) break; html += rowHtml(g, rank, false, flat); rank++; flat++; shown++; }
     }
-    if(r.rows.length>shown) frag.appendChild(capRow(`…上位${shown}件のみ表示（全${r.rows.length}件）`));
+    if(r.rows.length>shown) html += `<tr><td colspan="15" style="text-align:center;color:#991b1b">…上位${shown}件のみ表示（全${r.rows.length}件）</td></tr>`;
   } else {
-    r.rows.slice(0,CAP).forEach((g,i)=> frag.appendChild(rowEl(g, i+1, false, i)));
-    if(r.rows.length>CAP) frag.appendChild(capRow(`…上位${CAP}件のみ表示（全${r.rows.length}件）`));
+    r.rows.slice(0,CAP).forEach((g,i)=> html += rowHtml(g, i+1, false, i));
+    if(r.rows.length>CAP) html += `<tr><td colspan="15" style="text-align:center;color:#991b1b">…上位${CAP}件のみ表示（全${r.rows.length}件）</td></tr>`;
   }
-  document.querySelector("#tbl tbody").replaceChildren(frag);
+  document.querySelector("#tbl tbody").innerHTML = html;
   syncMainHeight();
   applySearch();   // 再描画後に検索ハイライトを再適用
-  warmSearchKeys(); // 探す鍵を、手の空いた間に先に作る
-  stickySync();
 }
-// ===== メイン一覧の検索（上の帯の探す欄。当たった行に色・前後へ移る。Ctrl+F 相当の常設UI） =====
-//   字の直し方は共通の部品（_共通\探す欄 の写し search-norm.js／search-words.js）: ひらがな・カタカナ・全角半角・ローマ字・漢字の読み・別の書き方のゆれを吸収。
-//   空白で区切った2語以上は、どれも含む行。商品のレベルでは、商品コード（数字）でも当たる。
-//   鍵（探される名前を直した字）は名前ごとに1回だけ作って覚える（表を描いたあと、手の空いた間に先に作る）。打ってから少し待って探す
-let _searchHits=[], _searchCur=-1, _searchTimer=0, _snWarmTimer=0;
-const SN = window.SearchNorm || null;
-const _snKeys = new Map();   // 名前（＋コード）→ 鍵
-// 部品が読めなかったときだけ使う形（全角半角・大小・カタカナ → ひらがな）
+// ===== メイン一覧の検索（部分一致でハイライト＋前後移動。Ctrl+F 相当の常設UI） =====
+let _searchHits=[], _searchCur=-1;
+// カタカナ→ひらがな（U+30A1〜30F6 を -0x60）＝ひらがな/カタカナの表記ゆれ吸収
 function _kanaFold(s){ return String(s).replace(/[ァ-ヶ]/g, ch=>String.fromCharCode(ch.charCodeAt(0)-0x60)); }
+// 一致判定用：NFKC(全角半角)＋小文字化＋カナ揃え
 function _normS(s){ let t; try{ t=String(s).normalize('NFKC'); }catch(e){ t=String(s); } return _kanaFold(t.toLowerCase()); }
-function _snText(sp){ return (sp.dataset.orig||"") + (sp.dataset.code ? " "+sp.dataset.code : ""); }
-function _snKey(t){ let k=_snKeys.get(t); if(k===undefined){ k=SN.key(t); if(_snKeys.size>30000) _snKeys.clear(); _snKeys.set(t,k); } return k; }
-function warmSearchKeys(){
-  if(!SN) return;
-  clearTimeout(_snWarmTimer);
-  const spans=[...document.querySelectorAll("#tbl tbody .nm-txt")]; let i=0;
-  const step=()=>{
-    const t0=performance.now();
-    while(i<spans.length && performance.now()-t0<12){ const sp=spans[i++]; if(sp.dataset.orig==null) sp.dataset.orig=sp.textContent; _snKey(_snText(sp)); }
-    if(i<spans.length) _snWarmTimer=setTimeout(step, 30);
-  };
-  _snWarmTimer=setTimeout(step, 300);
-}
-function _markName(orig, Q, qRaw){
-  let s=-1, e=-1;
-  if(SN){ const loc=SN.locate(orig, Q); if(loc){ s=loc[0]; e=loc[1]; } }
-  else { const i=_kanaFold(String(orig).toLowerCase()).indexOf(_kanaFold(String(qRaw).toLowerCase())); if(i>=0){ s=i; e=i+qRaw.length; } }
-  if(s<0 || e<=s) return [orig];   // コードで当たった・形の違いで位置が出ない → 行の色だけ
-  return [orig.slice(0,s), h("mark", { class:"hl-s", text:orig.slice(s,e) }), orig.slice(e)];
+// マーク位置用：長さを変えない正規化（小文字＋カナ揃え。NFKCは長さが変わり得るため使わない）
+function _foldLP(s){ return _kanaFold(String(s).toLowerCase()); }
+function _markName(orig, qRaw){
+  const i = _foldLP(orig).indexOf(_foldLP(qRaw));   // カナ揃え・大小無視で位置検出（長さ保存）
+  if(i<0) return escapeHtml(orig);   // 全角半角差でNFKC一致のみ→部分マークなし（行は強調）
+  return escapeHtml(orig.slice(0,i))+'<mark class="hl-s">'+escapeHtml(orig.slice(i,i+qRaw.length))+'</mark>'+escapeHtml(orig.slice(i+qRaw.length));
 }
 function _clearCur(){ document.querySelectorAll("#tbl tbody tr.search-cur").forEach(t=>t.classList.remove("search-cur")); }
 function applySearch(){
   const inp=document.getElementById("tblSearch"); if(!inp) return;
-  const qRaw=inp.value.trim();
-  const Q = (qRaw && SN) ? SN.terms(qRaw) : null, q = SN ? "" : _normS(qRaw);
+  const qRaw=inp.value.trim(); const q=_normS(qRaw);
   const spans=document.querySelectorAll("#tbl tbody .nm-txt");
   _searchHits=[];
   spans.forEach(sp=>{
     if(sp.dataset.orig==null) sp.dataset.orig=sp.textContent;
     const orig=sp.dataset.orig, tr=sp.closest("tr");
-    const hit = !!qRaw && (SN ? (Q.length>0 && SN.hit(_snKey(_snText(sp)), Q)) : _normS(_snText(sp)).includes(q));
-    if(hit){ sp.replaceChildren(..._markName(orig, Q, qRaw)); tr.classList.add("search-hit"); _searchHits.push(tr); }
-    else { if(sp.firstElementChild) sp.textContent=orig; tr.classList.remove("search-hit","search-cur"); }
+    if(q && window.PosFind.hit(orig, qRaw)){ sp.innerHTML=_markName(orig,qRaw); tr.classList.add("search-hit"); _searchHits.push(tr); }
+    else { sp.textContent=orig; tr.classList.remove("search-hit","search-cur"); }
   });
+  if(window.PosAbcFilter) window.PosAbcFilter.apply(_searchHits, qRaw);   // 1217a: 絞る
   const cnt=document.getElementById("tblSearchCount");
   if(!qRaw){ if(cnt)cnt.textContent=""; _clearCur(); _searchCur=-1; return; }
-  if(!spans.length){ if(cnt)cnt.textContent="一覧のあとに探せます"; _searchCur=-1; return; }
   if(!_searchHits.length){ if(cnt)cnt.textContent="0件"; _clearCur(); _searchCur=-1; return; }
   gotoHit((_searchCur<0||_searchCur>=_searchHits.length)?0:_searchCur, true);
 }
@@ -2434,10 +3293,9 @@ function gotoHit(i, noScrollIfSame){
   const cnt=document.getElementById("tblSearchCount"); if(cnt) cnt.textContent=`${_searchCur+1}/${_searchHits.length}件`;
 }
 function bindSearch(){
-  const inp=document.getElementById("tblSearch"); if(!inp || inp.dataset.bound) return;
-  inp.dataset.bound="1";
-  inp.addEventListener("input", ()=>{ _searchCur=-1; clearTimeout(_searchTimer); _searchTimer=setTimeout(applySearch, 120); });
-  inp.addEventListener("keydown",(e)=>{ if(e.key==="Enter"){ e.preventDefault(); clearTimeout(_searchTimer); if(!_searchHits.length) applySearch(); else gotoHit(_searchCur+(e.shiftKey?-1:1)); } });
+  const inp=document.getElementById("tblSearch"); if(!inp) return;
+  inp.addEventListener("input", ()=>{ _searchCur=-1; applySearch(); });
+  inp.addEventListener("keydown",(e)=>{ if(e.key==="Enter"){ e.preventDefault(); if(_searchHits.length) gotoHit(_searchCur+(e.shiftKey?-1:1)); } });
   document.getElementById("tblSearchNext").addEventListener("click",()=>{ if(_searchHits.length) gotoHit(_searchCur+1); });
   document.getElementById("tblSearchPrev").addEventListener("click",()=>{ if(_searchHits.length) gotoHit(_searchCur-1); });
   document.getElementById("tblSearchClear").addEventListener("click",()=>{ inp.value=""; _searchCur=-1; applySearch(); inp.focus(); });
@@ -2456,8 +3314,7 @@ function syncMainHeight(){
   const bannerH=(banner && banner.style.display!=="none")?banner.getBoundingClientRect().height+10:0;
   const headH=head?head.getBoundingClientRect().height:0;
   const legendH=(wide && legend)?legend.getBoundingClientRect().height:0;   // 狭い画面では凡例は表の下へ流れてよい
-  const hdrH=(document.getElementById("hdr")||{}).offsetHeight||0;           // 上の帯（固定）の高さ
-  const topGap=(wide?10:0)+hdrH;                                            // #rankCard の top（帯＋.6rem）
+  const topGap=(wide?10:0)+(parseFloat(getComputedStyle(document.documentElement).paddingTop)||0);   // 1217a: 上の帯                                                   // #rankCard の top（.6rem）
   const chrome=headH+legendH+bannerH+parseFloat(cs.paddingTop)+parseFloat(cs.paddingBottom)+topGap+22;
   let maxH=Math.max(240, Math.round(window.innerHeight-chrome));
   if(wide){
@@ -2490,12 +3347,10 @@ function exportExcel(){
     +"th{background:#eff3fb;color:#1e3a8a;font-weight:bold;text-align:left}"
     +".sub{font-size:8px;color:#666}"
     +".abc-A{background:#dcfce7}.abc-B{background:#fef3c7}.abc-C{background:#fee2e2}.abc-D{background:#e2e8f0}.nr-tag{background:#f1f5f9;color:#475569}"
-    +"tr.cls-head td{background:#c7d2fe;font-weight:bold}tr.total-row td{background:#eef2ff;font-weight:bold}"
-    +"td.big{mso-number-format:\"\\@\"}";   // 名前の列は「字」として開く（「=」などで始まる名前を Excel が式として動かさない）
-  // 表は DOM で作った物（名前は字として入っている）を書き出す＝名前の中の < や & は &lt; &amp; のまま。見出しの2行は字を HTML の形に直してから入れる
+    +"tr.cls-head td{background:#c7d2fe;font-weight:bold}tr.total-row td{background:#eef2ff;font-weight:bold}";
   const doc = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="UTF-8"><style>${style}</style></head>`
-    +`<body><p style="font-family:Meiryo;font-size:13px;font-weight:bold;margin:0 0 4px">${escapeHtml(cap)}</p>`
-    +`<p style="font-family:Meiryo;font-size:11px;margin:0 0 8px">${escapeHtml(summary)}</p>${tableHtml}</body></html>`;
+    +`<body><p style="font-family:Meiryo;font-size:13px;font-weight:bold;margin:0 0 4px">${cap}</p>`
+    +`<p style="font-family:Meiryo;font-size:11px;margin:0 0 8px">${summary}</p>${tableHtml}</body></html>`;
   const safe=(s)=>String(s).replace(/[\\/:*?"<>|\s]/g,"_");
   const fScope = safe(scopeLabel(r.ctx.scope));
   const fFlt = filterLabel(r.ctx.flt).replace(/\s*▸\s*/g,"-");  // 部門-カテゴリ-クラス
@@ -2565,7 +3420,7 @@ function showWdOverlay(g, mx, my){
   const W=870,H=393, padT=58,padB=66, ch=H-padT-padB;   // 現行の1.5倍
   // 表の列と一致させる：行ラベル列(TL)＋曜日7列(WC)＋平均列(TA)。左右は軸ゾーン＝余白として使う。
   const TL=70, TA=94, WC=(W-TL-TA)/7;
-  const padL=TL, padR=TA;   // プロット＝曜日7列ブロック
+  const padL=TL, padR=TA, cw=W-padL-padR;   // プロット＝曜日7列ブロック
   let lo=Math.min(70,...idx), hi=Math.max(130,...idx); if(hi-lo<40){hi+=10;lo-=10;}
   const X=i=> padL + WC*(i+0.5);            // 各曜日＝その列の中心（表の曜日列と一致）
   const Yi=v=>padT+ch*(1-(v-lo)/(hi-lo));   // 指数＝右軸
@@ -2573,53 +3428,43 @@ function showWdOverlay(g, mx, my){
   const cl=v=>Math.max(lo,Math.min(hi,v));
   const baseY=padT+ch, base=Yi(100);
   const bw=WC*0.56;
-  const f1=(n)=> n.toFixed(1);
-  // 図は SVG の部品を1つずつ作る（字は textContent）。画面の幅が狭いときは、枠に合わせて縮む（viewBox）
-  const svg=sv("svg", { viewBox:`0 0 ${W} ${H}`, width:W, height:H, class:"wd-svg", role:"img", "aria-label":"曜日ごとの数量と指数" },
-    sv("defs", null, sv("linearGradient", { id:"wgbar", x1:"0", y1:"0", x2:"0", y2:"1" },
-      sv("stop", { offset:"0", "stop-color":"#f59e0b", "stop-opacity":"0.85" }), sv("stop", { offset:"1", "stop-color":"#fbbf24", "stop-opacity":"0.45" }))));
   // 数量（棒・左軸）＝主役。濃い琥珀＋大きい数値ラベルで視認性UP
-  qty.forEach((q,i)=>{ const y=Yq(q); svg.appendChild(sv("rect", { x:f1(X(i)-bw/2), y:f1(y), width:f1(bw), height:f1(Math.max(0,baseY-y)), rx:"3", fill:"url(#wgbar)", stroke:"#d97706", "stroke-width":"0.6" })); });
-  qty.forEach((q,i)=> svg.appendChild(sv("text", { x:f1(X(i)), y:f1(Yq(q)-6), "text-anchor":"middle", "font-size":"15", "font-weight":"800", fill:"#92400e", text:fmtQ(q) })));
-  svg.appendChild(sv("line", { x1:padL, y1:f1(base), x2:W-padR, y2:f1(base), stroke:"#cbd5e1", "stroke-width":"1", "stroke-dasharray":"4 4" }));
-  svg.appendChild(sv("text", { x:f1(W-padR+7), y:f1(base-3), "font-size":"10", fill:"#94a3b8", text:"平均" }));
+  const bars=qty.map((q,i)=>{ const y=Yq(q); return `<rect x="${(X(i)-bw/2).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0,baseY-y).toFixed(1)}" rx="3" fill="url(#wgbar)" stroke="#d97706" stroke-width="0.6"/>`; }).join("");
+  const barLabs=qty.map((q,i)=>`<text x="${X(i).toFixed(1)}" y="${(Yq(q)-6).toFixed(1)}" text-anchor="middle" font-size="15" font-weight="800" fill="#92400e">${fmtQ(q)}</text>`).join("");
+  // 指数（線・右軸）
+  const pts=idx.map((v,i)=>[X(i),Yi(cl(v))]);
+  const line=_smoothPath(pts);
+  const labs=WD_ORDER.map((wi,i)=>{ const col=wi===0?"#dc2626":wi===6?"#2563eb":"#64748b"; return `<text x="${X(i).toFixed(1)}" y="${H-18}" text-anchor="middle" font-size="20" font-weight="700" fill="${col}">${WD_LABEL[wi]}</text>`; }).join("");
   // 指数（線・右軸）＝淡い青で控えめに
-  svg.appendChild(sv("path", { d:_smoothPath(idx.map((v,i)=>[X(i),Yi(cl(v))])), fill:"none", stroke:"#93c5fd", "stroke-width":"3", "stroke-linejoin":"round", "stroke-linecap":"round" }));
-  idx.forEach((v,i)=>{
-    const vy=Yi(cl(v)), above=v>=100; const tc=v>=110?'#f87171':v<=90?'#60a5fa':'#94a3b8';
-    svg.appendChild(sv("circle", { cx:f1(X(i)), cy:f1(vy), r:"5", fill:"#fff", stroke:"#93c5fd", "stroke-width":"3" }));
-    svg.appendChild(sv("text", { x:f1(X(i)), y:f1(above?vy-11:vy+22), "text-anchor":"middle", "font-size":"14", "font-weight":"700", fill:tc, text:String(Math.round(v)) }));
-  });
-  WD_ORDER.forEach((wi,i)=>{ const col=wi===0?"#dc2626":wi===6?"#2563eb":"#64748b"; svg.appendChild(sv("text", { x:f1(X(i)), y:H-18, "text-anchor":"middle", "font-size":"20", "font-weight":"700", fill:col, text:WD_LABEL[wi] })); });
+  const dots=idx.map((v,i)=>{ const vy=Yi(cl(v)), above=v>=100; const tc=v>=110?'#f87171':v<=90?'#60a5fa':'#94a3b8'; return `<circle cx="${X(i).toFixed(1)}" cy="${vy.toFixed(1)}" r="5" fill="#fff" stroke="#93c5fd" stroke-width="3"/><text x="${X(i).toFixed(1)}" y="${(above?vy-11:vy+22).toFixed(1)}" text-anchor="middle" font-size="14" font-weight="700" fill="${tc}">${Math.round(v)}</text>`; }).join("");
   // 軸ラベル：左＝数量(琥珀)／右＝指数(青)
-  svg.appendChild(sv("text", { x:"10", y:f1(padT-16), "font-size":"16", "font-weight":"800", fill:"#b45309", text:"数量" }));
-  svg.appendChild(sv("text", { x:f1(W-10), y:f1(padT-16), "text-anchor":"end", "font-size":"15", "font-weight":"700", fill:"#93c5fd", text:"指数" }));
-  svg.appendChild(sv("text", { x:f1(padL-8), y:f1(baseY-1), "text-anchor":"end", "font-size":"12", fill:"#b45309", text:"0" }));
-  svg.appendChild(sv("text", { x:f1(padL-8), y:f1(padT+10), "text-anchor":"end", "font-size":"12", fill:"#b45309", text:fmtQ(qMax) }));
-  svg.appendChild(sv("text", { x:f1(W-padR+7), y:f1(Yi(hi)+10), "font-size":"11", fill:"#93c5fd", text:String(Math.round(hi)) }));
-  svg.appendChild(sv("text", { x:f1(W-padR+7), y:f1(Yi(lo)), "font-size":"11", fill:"#93c5fd", text:String(Math.round(lo)) }));
-  // 曜日別 表（数量＋ロス率/値引率/廃棄率）＋右端に期間平均。左の「数量・ロス率…」の列は、横に送っても残る（app.css の table.wdr）
+  const axisTxt=`<text x="10" y="${(padT-16).toFixed(1)}" font-size="16" font-weight="800" fill="#b45309">数量</text>`+
+    `<text x="${(W-10).toFixed(1)}" y="${(padT-16).toFixed(1)}" text-anchor="end" font-size="15" font-weight="700" fill="#93c5fd">指数</text>`+
+    `<text x="${(padL-8).toFixed(1)}" y="${(baseY-1).toFixed(1)}" text-anchor="end" font-size="12" fill="#b45309">0</text>`+
+    `<text x="${(padL-8).toFixed(1)}" y="${(padT+10).toFixed(1)}" text-anchor="end" font-size="12" fill="#b45309">${fmtQ(qMax)}</text>`+
+    `<text x="${(W-padR+7).toFixed(1)}" y="${(Yi(hi)+10).toFixed(1)}" font-size="11" fill="#93c5fd">${Math.round(hi)}</text>`+
+    `<text x="${(W-padR+7).toFixed(1)}" y="${(Yi(lo)).toFixed(1)}" font-size="11" fill="#93c5fd">${Math.round(lo)}</text>`;
+  const svg=`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><defs>`+
+    `<linearGradient id="wgbar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f59e0b" stop-opacity="0.85"/><stop offset="1" stop-color="#fbbf24" stop-opacity="0.45"/></linearGradient></defs>`+
+    `${bars}${barLabs}`+
+    `<line x1="${padL}" y1="${base.toFixed(1)}" x2="${W-padR}" y2="${base.toFixed(1)}" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4 4"/>`+
+    `<text x="${(W-padR+7).toFixed(1)}" y="${(base-3).toFixed(1)}" font-size="10" fill="#94a3b8">平均</text>`+
+    `<path d="${line}" fill="none" stroke="#93c5fd" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`+
+    `${dots}${labs}${axisTxt}</svg>`;
+  // 曜日別 表（数量＋ロス率/値引率/廃棄率）＋右端に期間平均
   const v=thrValues(g, r.level);
   const rates=weekdayRatesOf(g);
-  const dcls=(wi)=> wi===0?"sun":wi===6?"sat":null;
-  const cellStyle=(e, st)=>{ if(st) e.style.cssText=st; return e; };
-  const rcRow=(label,key,metric,avgRate)=> h("tr", null, h("th", { text:label }),
-    rates.map(rt=> rt.has ? cellStyle(h("td", { text:fmtPct(rt[key]) }), hlStyle(rateClass(rt[key],metric,v))) : h("td", { style:"color:#cbd5e0", text:"—" })),
-    cellStyle(h("td", { class:"avg-col", text:fmtPct(avgRate) }), hlStyle(rateClass(avgRate,metric,v))));
-  const tbl=h("table", { class:"wdr" },
-    h("colgroup", null, h("col", { style:`width:${TL}px` }), WD_ORDER.map(()=> h("col", { style:`width:${WC.toFixed(2)}px` })), h("col", { style:`width:${TA}px` })),
-    h("thead", null, h("tr", null, h("th"), WD_ORDER.map(wi=> h("th", { class:dcls(wi), text:WD_LABEL[wi] })), h("th", { class:"avg-col", text:"平均" }))),
-    h("tbody", null,
-      h("tr", null, h("th", { text:"数量" }), WD_ORDER.map((wi,i)=> h("td", { class:dcls(wi), text:fmtQ(qty[i]) })), h("td", { class:"avg-col", text:fmtQ(valByAgg(g.qty)) })),
-      rcRow("ロス率","loss","loss",g.lossRate),
-      rcRow("値引率","disc","loss",g.discRate),
-      rcRow("廃棄率","waste","waste",g.wasteRate)));
-  el.replaceChildren(
-    h("button", { type:"button", class:"wd-close", title:"閉じる", "aria-label":"閉じる", text:"×" }),
-    h("div", { class:"wt", text:g.name||"" }),
-    h("div", { class:"wsub" }, `曜日：数量（棒・左軸）＋指数（線・右軸/平均=100）／${state.agg==="avg"?"1日平均":"期間合計"}・右端＝期間平均　`, h("span", { style:"color:#93c5fd", text:"（カードはドラッグで移動）" })),
-    svg,
-    h("div", { class:"wdr-wrap" }, tbl));
+  const head=WD_ORDER.map(wi=>`<th class="${wi===0?'sun':wi===6?'sat':''}">${WD_LABEL[wi]}</th>`).join("")+`<th class="avg-col">平均</th>`;
+  const qtyRow=WD_ORDER.map((wi,i)=>`<td class="${wi===0?'sun':wi===6?'sat':''}">${fmtQ(qty[i])}</td>`).join("")+`<td class="avg-col">${fmtQ(valByAgg(g.qty))}</td>`;
+  const rcRow=(key,metric,avgRate)=> rates.map(rt=> rt.has ? `<td style="${hlStyle(rateClass(rt[key],metric,v))}">${fmtPct(rt[key])}</td>` : `<td style="color:#cbd5e0">—</td>`).join("")+`<td class="avg-col" style="${hlStyle(rateClass(avgRate,metric,v))}">${fmtPct(avgRate)}</td>`;
+  const cols=`<colgroup><col style="width:${TL}px">`+WD_ORDER.map(()=>`<col style="width:${WC.toFixed(2)}px">`).join("")+`<col style="width:${TA}px"></colgroup>`;
+  const tbl=`<table class="wdr">${cols}<thead><tr><th></th>${head}</tr></thead><tbody>`+
+    `<tr><th>数量</th>${qtyRow}</tr>`+
+    `<tr><th>ロス率</th>${rcRow("loss","loss",g.lossRate)}</tr>`+
+    `<tr><th>値引率</th>${rcRow("disc","loss",g.discRate)}</tr>`+
+    `<tr><th>廃棄率</th>${rcRow("waste","waste",g.wasteRate)}</tr>`+
+    `</tbody></table>`;
+  el.innerHTML=`<button type="button" class="wd-close" title="閉じる">×</button><div class="wt">${escapeHtml(g.name||"")}</div><div class="wsub">曜日：数量（棒・左軸）＋指数（線・右軸/平均=100）／${state.agg==="avg"?"1日平均":"期間合計"}・右端＝期間平均　<span style="color:#93c5fd">（カードはドラッグで移動）</span></div>${svg}${tbl}`;
   el.style.display="block";
   _placeOverlay(el,mx,my);
   requestAnimationFrame(()=>el.classList.add("show"));
@@ -2663,16 +3508,14 @@ function abcBreakdown(rows){
 function showAbcPop(rows, label, mx, my){
   const {acc,tot}=abcBreakdown(rows);
   const desc={A:"売れ筋（上位）",B:"中位",C:"下位",D:"死に筋（売上0）"};
-  const tr=(k, tag, s, n, d)=> h("tr", null, h("td", { class:"k" }, tag), h("td", { text:`${fmtJPY(valByAgg(s))}円` }), h("td", { text:`${(tot>0?s/tot*100:0).toFixed(1)}%` }), h("td", { text:`${n}件` }), h("td", { class:"desc", text:d }));
-  const body=["A","B","C","D"].map(k=> tr(k, h("span", { class:"abc-"+k, text:k }), acc[k].s, acc[k].n, desc[k]));
-  if(acc.NR.n) body.push(tr("NR", h("span", { class:"nr-tag", text:"対象外" }), acc.NR.s, acc.NR.n, "判定から外す分類"));   // ABC_CLS_RULES_V1
+  const body=["A","B","C","D"].map(k=>{ const s=acc[k].s, n=acc[k].n, pct=tot>0?s/tot*100:0;
+    return `<tr><td class="k"><span class="abc-${k}">${k}</span></td><td>${fmtJPY(valByAgg(s))}円</td><td>${pct.toFixed(1)}%</td><td>${n}件</td><td class="desc">${desc[k]}</td></tr>`; }).join("")
+    + (acc.NR.n ? `<tr><td class="k"><span class="nr-tag">対象外</span></td><td>${fmtJPY(valByAgg(acc.NR.s))}円</td><td>${(tot>0?acc.NR.s/tot*100:0).toFixed(1)}%</td><td>${acc.NR.n}件</td><td class="desc">判定から外す分類</td></tr>` : "");   // ABC_CLS_RULES_V1
   const el=document.getElementById("abcPop");
-  el.replaceChildren(
-    h("div", { class:"apt", text:`${label}｜ABC区分別 売上構成（${state.agg==="avg"?"1日平均":"期間合計"}）` }),
-    h("table", null,
-      h("thead", null, h("tr", null, ["区分","売上","構成比","件数",""].map(t=> h("th", { text:t })))),
-      h("tbody", null, body),
-      h("tfoot", null, h("tr", null, h("td", { class:"k", text:"計" }), h("td", { text:`${fmtJPY(valByAgg(tot))}円` }), h("td", { text:"100%" }), h("td", { text:`${rows.length}件` }), h("td")))));
+  el.innerHTML=`<div class="apt">${escapeHtml(label)}｜ABC区分別 売上構成（${state.agg==="avg"?"1日平均":"期間合計"}）</div>`+
+    `<table><thead><tr><th>区分</th><th>売上</th><th>構成比</th><th>件数</th><th></th></tr></thead>`+
+    `<tbody>${body}</tbody>`+
+    `<tfoot><tr><td class="k">計</td><td>${fmtJPY(valByAgg(tot))}円</td><td>100%</td><td>${rows.length}件</td><td></td></tr></tfoot></table>`;
   el.style.display="block";
   _placeOverlay(el, mx, my);
   requestAnimationFrame(()=>el.classList.add("show"));
@@ -2734,7 +3577,7 @@ document.getElementById("scope").addEventListener("change", ()=>{ lastScopeSave(
   const p=document.getElementById("calPop"); if(p && p.style.display!=="none") renderCal(); });
 // ボタン押下の視覚フィードバック（.btn に波紋＝押したか誤認しないように）
 document.addEventListener("pointerdown",(e)=>{
-  const b=(e.target && e.target.closest) ? e.target.closest(".btn") : null; if(!b) return;
+  const b=e.target.closest(".btn"); if(!b) return;
   const rect=b.getBoundingClientRect(); const d=Math.max(rect.width,rect.height);
   const cx=(e.clientX||rect.left+rect.width/2)-rect.left, cy=(e.clientY||rect.top+rect.height/2)-rect.top;
   const rip=document.createElement("span"); rip.className="ripple";
@@ -2762,473 +3605,8 @@ document.getElementById("abcGroupBy").addEventListener("change",(e)=>{
   document.getElementById(id).addEventListener("change", ()=>{ if(state.result){ applyAbc(); renderResult(); } });
 });
 
-// ===== 段1（GitHub Pages）で足した物: 上の帯・ログインの幕・画面の切り替え（ホーム／単品分析／利用ガイド）・版の確かめ・表の見出しの写し・サイドの地図 =====
-const BUILD = (window.POS_CONFIG && POS_CONFIG.build) || "";
-function $(id){ return document.getElementById(id); }
-if($("buildText") && BUILD) $("buildText").textContent = "（版 " + BUILD + "）";   // 公開の後に、どの版が出ているかを画面で確かめる
-
-// ── 実行のあいだ、押したボタンのすぐそばに動く印（フリーズに見せない） ──
-function setBusy(on){
-  const sp=$("runSpin"); if(sp) sp.hidden=!on;
-  const st=$("statusBar"); if(st) st.classList.toggle("busy", !!on);
-}
-
-// ── 画面（1枚のページの中で切り替える。アドレスは ?v=item・?v=guide。&s= は着く所） ──
-const VIEWS = {
-  home:  { el:"homeView",  name:"ホーム",     title:"POS総合分析" },
-  item:  { el:"app",       name:"単品分析",   title:"単品分析｜POS総合分析" },
-  guide: { el:"guideView", name:"利用ガイド", title:"POS総合分析利用ガイド" }
-};
-const VIEW_ORDER = ["home","item","guide"];
-const ITEM_SECS = [["secCond","① 抽出条件"],["secThr","② 閾値の設定"],["rankCard","③ 一覧"]];
-const SEC_RE = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
-const NAV = { ready:false };
-let _view = "";
-function parseLoc(){
-  let q; try{ q=new URLSearchParams(location.search); }catch(_){ q=new URLSearchParams(""); }
-  let v=q.get("v")||"home"; if(!VIEWS[v]) v="home";
-  let s=q.get("s")||""; if(!SEC_RE.test(s)) s="";
-  return { v, s };
-}
-function urlOf(v, s){ return location.pathname + (v==="home" ? "" : "?v="+v+(s ? "&s="+s : "")); }
-function navState(){ const s=history.state; return (s && s.pos===1 && VIEWS[s.v]) ? s : null; }
-// 開いたときの履歴の札（読み直し・アドレスを打ち替えたときも、アドレスの画面を正にする）
-function initNav(){
-  const loc=parseLoc(); let st=navState();
-  if(!st || st.v!==loc.v) st={ pos:1, v:loc.v, s:loc.s, depth:0, from:"" };
-  else st=Object.assign({}, st, { s:loc.s });
-  try{ history.replaceState(st, "", location.href); }catch(_){}
-  return st;
-}
-// 画面を移る（履歴に積む＝ブラウザの戻る・「← ひとつ前に戻る」で、元の画面の元の位置へ）
-function go(v, opt){
-  opt=opt||{};
-  if(!VIEWS[v]) v="home";
-  const cur=navState()||{ pos:1, v:_view||"home", s:"", depth:0, from:"" };
-  const sec=(opt.sec && SEC_RE.test(opt.sec)) ? opt.sec : "";
-  try{ history.replaceState(Object.assign({}, cur, { y:Math.round(window.scrollY) }), "", location.href); }catch(_){}
-  const st={ pos:1, v, s:sec, depth: opt.replace ? (cur.depth||0) : (cur.depth||0)+1, from: opt.from||"" };
-  try{ if(opt.replace) history.replaceState(st, "", urlOf(v, sec)); else history.pushState(st, "", urlOf(v, sec)); }catch(_){}
-  render(st, { sec });
-}
-window.addEventListener("popstate", ()=>{
-  const st=navState()||initNav();
-  render(st, typeof st.y==="number" ? { y:st.y } : { sec:st.s });
-});
-function showOnly(id){
-  $("gate").hidden=true;
-  for(const k in VIEWS){ const el=$(VIEWS[k].el); if(el) el.hidden = VIEWS[k].el!==id; }
-}
-function render(st, opt){
-  opt=opt||{};
-  const v=VIEWS[st.v] ? st.v : "home", prev=_view;
-  _view=v;
-  document.body.classList.remove("v-home","v-item","v-guide"); document.body.classList.add("v-"+v);
-  document.title=VIEWS[v].title;
-  $("crumb").textContent = v==="home" ? "" : " › "+VIEWS[v].name;
-  $("tblSearchBox").hidden = v!=="item";
-  const back=$("navBack"), deep=(st.depth||0)>0;
-  back.disabled = !deep && v==="home";
-  back.title = deep ? "ひとつ前の画面に戻る" : (v==="home" ? "ひとつ前の画面はありません（ホームです）" : "ホームに戻る");
-  $("navGuideBack").hidden = !(deep && st.from==="guide");
-  if(prev==="item" && v!=="item"){ try{ hideWdOverlay(); hideAbcPop(); }catch(_){} }
-  if(!NAV.ready) return;   // ログインの前は幕のまま（通ったら onReady が描く）
-  if(v==="home"){ showOnly("homeView"); renderHome(); place(opt); }
-  else if(v==="guide"){ showOnly("guideView"); openGuide().then(()=>{ if(_view==="guide") place(opt); }); }
-  else openItem(opt);
-  window.__posViewAt=performance.now();   // 画面を出した時刻（測る道具が読む）
-}
-// 着く所: 戻ったときは元の位置・札から来たときはその所（光らせる）・ほかは上
-function place(opt){
-  if(opt && typeof opt.y==="number") window.scrollTo(0, opt.y);
-  else if(opt && opt.sec) land(opt.sec);
-  else window.scrollTo(0, 0);
-  sideNavSync(); guideSpy(); stickySync();
-}
-function land(id){
-  let el=$(id);
-  if(_view==="item"){
-    if(!ITEM_SECS.some(x=>x[0]===id)) el=null;
-    if(id==="secThr" && el && !el.open) el.open=true;
-    if(id==="rankCard" && el && el.style.display==="none"){ setStatus("一覧は「▶ 分析を実行」のあとに出ます。"); id="secCond"; el=$(id); }
-  }
-  if(_view==="guide" && !(el && el.parentNode===$("guideBody"))) el=null;
-  if(_view==="home") el=null;
-  if(!el){ window.scrollTo(0, 0); return; }
-  const off=($("hdr")?$("hdr").offsetHeight:0)+8;
-  window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.scrollY - off));
-  el.classList.remove("landed"); void el.offsetWidth; el.classList.add("landed");
-  setTimeout(()=> el.classList.remove("landed"), 1900);
-  if(_view==="item"){ setSideCur(id); _sideLock=Date.now()+600; }
-  if(_view==="guide"){ setGuideCur(id); _guideLock=Date.now()+600; }
-}
-
-// ── ログインの幕（auth.js が使う） ──
-function netText(e){
-  if(e && e.code==="TIMEOUT") return "待っても返事がありませんでした（窓口が混んでいるかもしれません）。通信を確かめてから、もう一度押してください。";
-  return "窓口につながりませんでした（通信の切れ目かもしれません）。もう一度押してください。";
-}
-const gateUI = {
-  show(msg, isErr){
-    $("gate").hidden=false;
-    for(const k in VIEWS){ const el=$(VIEWS[k].el); if(el) el.hidden=true; }
-    const m=$("gateMsg"); m.textContent=msg; m.classList.toggle("err", !!isErr);
-    $("gateSpin").hidden=true; $("gateLogin").hidden=true; $("gateRetry").hidden=true;
-  },
-  gate(msg, isErr, loginFn){
-    gateUI.show(msg, isErr);
-    const b=$("gateLogin");
-    if(loginFn){ b.hidden=false; b.onclick=()=>{ b.disabled=true; loginFn(); }; b.disabled=false; }
-  },
-  busy(msg){ gateUI.show(msg, false); $("gateSpin").hidden=false; },
-  retry(o){
-    gateUI.show(o.text, true);
-    const r=$("gateRetry"); r.hidden=false; r.disabled=false; r.onclick=()=>{ r.disabled=true; o.retry(); };
-    if(o.close){ const b=$("gateLogin"); b.hidden=false; b.disabled=false; b.onclick=()=>{ b.disabled=true; o.close(); }; }
-  },
-  netText
-};
-// 窓口の札が通らなくなった（期限切れ・取り消し）→ ログインの幕へ。ログインし直すと、いまの画面に戻る（auth.js login が覚える）
-function toLogin(msg){
-  PosAuth.prepare();
-  gateUI.gate(msg || "ログインの期限が切れました。もう一度ログインしてください。", true, PosAuth.login);
-}
-
-// ── 開く: ログインが通ったら、いまの画面を出し、単品分析の表は裏で先に読む ──
-let _booted=false, _initP=null;
-function startInit(){
-  if(_initP) return _initP;
-  _initP = init().then(()=>{ _booted=true; window.__posReadyAt=performance.now(); homeState(); }, (e)=>{ _initP=null; homeState(e); throw e; });
-  return _initP;
-}
-function onReady(email){
-  const who=$("who"); if(who){ who.textContent=email||""; who.hidden=!email; }
-  const lo=$("logoutBtn"); if(lo){ lo.hidden=false; if(email) lo.title=email+" でログイン中。押すと、この端末の札と、この端末に控えた数を消します"; }
-  $("homeWhoText").textContent = email ? email+" でログイン中" : ""; $("homeWho").hidden=false;
-  NAV.ready=true;
-  startInit().catch(()=>{});   // ホームを開いているあいだに、単品分析の表を読んでおく
-  const st=navState()||initNav();
-  render(st, { sec:st.s });
-}
-function openItem(opt){
-  if(_booted){ showOnly("app"); itemShown(); place(opt); return; }
-  gateUI.busy("数の目次と表を読み込んでいます…");
-  const slow=setTimeout(()=>{ if(!$("gate").hidden && _view==="item") $("gateMsg").textContent="数の目次と表を読み込んでいます…　時間がかかっています（通信を確かめています）"; }, 8000);
-  startInit().then(()=>{
-    clearTimeout(slow); if(_view!=="item") return;
-    showOnly("app"); itemShown(); place(opt);
-  }, (e)=>{
-    clearTimeout(slow); if(_view!=="item") return;
-    if(e && e.auth){ toLogin(e.message); return; }
-    if(e && e.nodata){ gateUI.show(e.message || "数がまだ届いていません。少し時間をおいて開き直してください。", true); return; }
-    const isNet = e && (e.code==="NETWORK" || e.code==="TIMEOUT");
-    gateUI.retry({ text: isNet ? netText(e) : ("開けませんでした。" + shownError(e)), retry: ()=> openItem(opt) });
-  });
-}
-function itemShown(){ try{ syncMainHeight(); }catch(_){} sideNavSync(); stickySync(); }
-
-// ── ホーム ──
-function renderHome(){ homeState(); }
-function homeState(err){
-  const sp=$("homeItemSpin"), tx=$("homeItemText"); if(!tx) return;
-  const box=tx.parentNode;
-  if(err){
-    if(err.auth){ if(_view==="home") toLogin(err.message); return; }
-    sp.hidden=true; box.classList.add("err");
-    tx.textContent = err.nodata ? (err.message || "数がまだ届いていません。") : "表を先に読めませんでした。開くと、もう一度読みます。";
-  } else if(_booted){ sp.hidden=true; box.classList.remove("err"); tx.textContent="準備できました（すぐ開きます）"; }
-  else { sp.hidden=false; box.classList.remove("err"); tx.textContent="表を先に読んでいます…"; }
-  // 社内 LAN の画面へのリンク（段2 まで）。窓口がログインした人にだけ返す（公開の画面に社内の番地を置かない）
-  const lan=(window.PosReader && PosReader.info) ? PosReader.info().lan : "";
-  const a=$("lanLink");
-  if(lan){ a.href=lan; a.hidden=false; $("lanNone").hidden=true; }
-  else { a.hidden=true; a.removeAttribute("href"); $("lanNone").hidden=false; }
-  const pill=$("dataFreshPill"), hf=$("homeFresh");
-  if(hf) hf.textContent = (pill && /\d/.test(pill.textContent)) ? pill.textContent : "";
-}
-
-// ── 利用ガイド: 本文はログインした人にだけ窓口から受け取り、決まった札と属性だけ残して入れる（受け取った字を HTML として入れない） ──
-const G_TAGS = new Set(["section","h2","h3","h4","p","ul","ol","li","b","strong","em","small","span","div","br","table","thead","tbody","tr","th","td","caption","figure","figcaption","code","kbd","mark","a"]);
-const G_SVG = new Set(["svg","g","rect","line","path","text","tspan","circle","ellipse","polyline","polygon","defs","marker","title","desc"]);
-const G_DROP = new Set(["script","style","iframe","object","embed","link","meta","template","form","input","button","textarea","select","img","video","audio","source","base","noscript","foreignobject"]);
-const G_SVG_ATTR = new Set(["viewBox","x","y","x1","y1","x2","y2","width","height","rx","ry","cx","cy","r","d","points","fill","stroke","stroke-width","stroke-dasharray","stroke-linecap","stroke-linejoin","text-anchor","dominant-baseline","font-size","font-weight","opacity","fill-opacity","refX","refY","markerWidth","markerHeight","orient","preserveAspectRatio"]);
-const SVGNS = "http://www.w3.org/2000/svg";
-function cleanGuide(html){
-  const doc=new DOMParser().parseFromString("<!doctype html><html><body>"+String(html)+"</body></html>", "text/html");   // 動かない文書（台本は動かない）
-  const frag=document.createDocumentFragment();
-  const walk=(src, dst, inSvg)=>{
-    for(const n of Array.from(src.childNodes)){
-      if(n.nodeType===3){ dst.appendChild(document.createTextNode(n.nodeValue)); continue; }
-      if(n.nodeType!==1) continue;
-      const tag=n.localName, low=tag.toLowerCase();
-      if(G_DROP.has(low)) continue;
-      const svg = inSvg || low==="svg";
-      if(svg ? !G_SVG.has(tag) : !G_TAGS.has(low)){ if(!svg) walk(n, dst, false); continue; }   // 知らない札は外して中身の字だけ（図の中は捨てる）
-      const el = svg ? document.createElementNS(SVGNS, tag) : document.createElement(low);
-      for(const at of Array.from(n.attributes)){
-        const k=at.name, v=at.value;
-        if(/^on/i.test(k)) continue;
-        if(k==="id"){ if(/^g-[A-Za-z0-9_-]{1,40}$/.test(v)) el.setAttribute("id", v); continue; }
-        if(k==="class"){ const c=v.split(/\s+/).filter(x=>/^g-[A-Za-z0-9_-]{1,40}$/.test(x)).join(" "); if(c) el.setAttribute("class", c); continue; }
-        if(k==="role"){ if(/^(?:img|note|presentation)$/.test(v)) el.setAttribute("role", v); continue; }
-        if(k==="aria-label"){ el.setAttribute(k, v.slice(0,200)); continue; }
-        if(k==="data-go"){ if(VIEWS[v]) el.setAttribute(k, v); continue; }
-        if(k==="data-sec"){ if(SEC_RE.test(v)) el.setAttribute(k, v); continue; }
-        if((k==="colspan"||k==="rowspan") && !svg){ if(/^[1-9]$/.test(v)) el.setAttribute(k, v); continue; }
-        if(!svg) continue;
-        if(k==="marker-end"||k==="marker-start"){ if(/^url\(#g-[A-Za-z0-9_-]{1,40}\)$/.test(v)) el.setAttribute(k, v); continue; }
-        if(k==="transform"){ if(/^(?:translate|scale|rotate)\([0-9 ,.\-]{1,40}\)$/.test(v)) el.setAttribute(k, v); continue; }
-        if(G_SVG_ATTR.has(k) && !/[()<>"'`:;\\]/.test(v) && v.length<=400) el.setAttribute(k, v);
-      }
-      dst.appendChild(el); walk(n, el, svg);
-    }
-  };
-  walk(doc.body, frag, false);
-  return frag;
-}
-let _guideP=null, _guideHtml=null, _guideBuilt=false, _guideLock=0;
-function fetchGuide(){
-  if(_guideHtml!=null) return Promise.resolve(_guideHtml);
-  if(_guideP) return _guideP;
-  _guideP = PosAuth.call("guide", null, { giveUp:PosAuth.GIVEUP_MS }).then((r)=>{
-    _guideP=null;
-    if(r && r.ok && typeof r.html==="string"){ _guideHtml=r.html; return r.html; }
-    const e=new Error((r && r.error) || "利用ガイドを読めませんでした。もう一度押してください。"); e.pos=true; if(r && r.auth) e.auth=true; throw e;
-  }, (e)=>{ _guideP=null; throw e; });
-  return _guideP;
-}
-function openGuide(){
-  if(_guideBuilt) return Promise.resolve();
-  $("guideWait").hidden=false; $("guideErr").hidden=true;
-  return fetchGuide().then((html)=>{
-    const body=$("guideBody"); body.replaceChildren(cleanGuide(html));
-    wireGuide(body); buildTree($("guideTree"), "guide"); _guideBuilt=true; $("guideWait").hidden=true;
-  }, (e)=>{
-    $("guideWait").hidden=true;
-    if(e && e.auth){ toLogin(e.message); return; }
-    $("guideErrText").textContent = (e && (e.code==="NETWORK" || e.code==="TIMEOUT")) ? netText(e) : shownError(e);
-    $("guideErr").hidden=false;
-  });
-}
-// ガイドの札 → 画面のその所へ（飛んだ先の上の帯に「← 利用ガイドに戻る」。戻ると読んでいた所）
-function wireGuide(body){
-  body.querySelectorAll(":scope > section").forEach(s=> s.classList.add("g-sec"));
-  body.querySelectorAll("a[data-go]").forEach(a=>{
-    const v=a.dataset.go; let sec=a.dataset.sec||"";
-    if(v==="item" && !ITEM_SECS.some(x=>x[0]===sec)) sec="";
-    if(v!=="item") sec="";
-    a.setAttribute("href", urlOf(v, sec)); a.classList.add("g-go");
-    a.addEventListener("click", (e)=>{
-      if(e.ctrlKey||e.metaKey||e.shiftKey||e.button===1) return;
-      e.preventDefault(); go(v, { sec, from:"guide" });
-    });
-  });
-}
-function setGuideCur(id){
-  document.querySelectorAll("#guideTree a[data-sec]").forEach(a=>{ const on=a.dataset.sec===id; a.classList.toggle("on", on); if(on) a.setAttribute("aria-current","true"); else a.removeAttribute("aria-current"); });
-}
-function guideSpy(){
-  if(_view!=="guide" || Date.now()<_guideLock) return;
-  const secs=Array.from(document.querySelectorAll("#guideBody > section[id]")); if(!secs.length) return;
-  const top=($("hdr")?$("hdr").getBoundingClientRect().bottom:0)+40;
-  let cur=secs[0].id;
-  for(const s of secs){ if(s.getBoundingClientRect().top<=top) cur=s.id; }
-  if(window.innerHeight+window.scrollY >= document.documentElement.scrollHeight-4){   // いちばん下: 見えている最後の節
-    for(const s of secs){ const r=s.getBoundingClientRect(); if(r.top<window.innerHeight && r.bottom>top) cur=s.id; }
-  }
-  setGuideCur(cur);
-}
-
-// ── 左のサイド: 画面の地図（ホーム／単品分析／利用ガイド。いまの所に色の面）と、その画面の中の目次 ──
-function buildTree(box, v){
-  if(!box) return;
-  box.replaceChildren(h("div", { class:"tree-h", text:"画面の地図" }));
-  for(const k of VIEW_ORDER){
-    const here=k===v;
-    const a=h("a", { class:"tree-v"+(here?" here":""), href:urlOf(k,""), dataset:{ view:k } }, VIEWS[k].name, here ? h("span", { class:"here-tag", text:"いまここ" }) : null);
-    if(here) a.setAttribute("aria-current","page");
-    box.appendChild(a);
-    if(!here) continue;
-    const subs = k==="item" ? ITEM_SECS : k==="guide" ? Array.from(document.querySelectorAll("#guideBody > section[id]")).map(s=>[s.id, ((s.querySelector("h2")||{}).textContent||"").trim()]) : [];
-    if(!subs.length) continue;
-    const w=h("div", { class:"tree-sub" });
-    subs.forEach(([id,label], i)=> w.appendChild(h("a", { href:"#"+id, class:i===0?"on":null, "aria-current":i===0?"true":null, dataset:{ sec:id }, text:label })));
-    box.appendChild(w);
-  }
-  if(v==="home") box.appendChild(h("div", { class:"tree-lan" }, h("div", { class:"tree-h", text:"社内 LAN の画面（段2 まで）" }), h("div", { class:"tree-note", text:"時間帯動向・店えらび" })));
-}
-function buildTrees(){ buildTree($("homeTree"), "home"); buildTree($("sideNav"), "item"); buildTree($("guideTree"), "guide"); }
-// 地図の画面の名前・ホームのカード・上の帯の利用ガイド → その画面へ（新しいタブで開く押し方は、そのまま）
-document.addEventListener("click", (e)=>{
-  const a=e.target.closest("a[data-view]"); if(!a) return;
-  if(e.ctrlKey||e.metaKey||e.shiftKey||e.button===1) return;
-  e.preventDefault();
-  const v=a.dataset.view; if(!VIEWS[v]) return;
-  if(!NAV.ready) return;
-  if(v===_view){ window.scrollTo(0, 0); return; }
-  go(v);
-});
-
-// 分析の実行のときの誤り（runAnalysis の catch から）
-// 画面に出す誤りの字: この画面が作った字（e.pos）だけを出す。思わぬ誤りの中身（台本の行・内部の名前）は出さず、開発者の道具（console）にだけ残す
-function shownError(e){
-  if(e && e.pos && e.message) return e.message;
-  return "思わぬ誤りで止まりました。もう一度押してください（続くときは担当者にお知らせください）。";
-}
-function runError(e){
-  if(e && e.auth){ toLogin(e.message); return "ログインの期限が切れました。ログインし直してから、もう一度押してください。"; }
-  if(e && (e.code==="NETWORK" || e.code==="TIMEOUT")) return netText(e);
-  return "エラー: " + shownError(e);
-}
-
-// ── 上の帯: ひとつ前に戻る・TOP・利用ガイドに戻る・ログアウト・利用ガイド ──
-function bindHeader(){
-  $("navBack").addEventListener("click", ()=>{
-    const st=navState();
-    if(st && (st.depth||0)>0){ history.back(); return; }   // 履歴を戻る（元の画面の元の位置）
-    if(_view!=="home") go("home", { replace:true });          // この画面から開いた → ホームへ（履歴を増やさない）
-  });
-  $("navGuideBack").addEventListener("click", ()=>{
-    const st=navState();
-    if(st && st.from==="guide" && (st.depth||0)>0) history.back(); else go("guide");
-  });
-  $("navTop").addEventListener("click", ()=>{
-    window.scrollTo(0, 0);
-    const tw=document.querySelector("#app .tbl-wrap"); if(tw) tw.scrollTop=0;
-    document.querySelectorAll(".side").forEach(s=>{ s.scrollTop=0; });
-    if(_view==="item") setSideCur("secCond");
-    if(_view==="guide"){ _guideLock=0; guideSpy(); }
-  });
-  const logout=()=>{
-    if(!confirm("ログアウトします。この端末に控えた数も消します（次に開くときは少し時間がかかります）。よろしいですか？")) return;
-    PosAuth.logout();
-  };
-  $("logoutBtn").addEventListener("click", logout);
-  $("homeLogout").addEventListener("click", logout);
-  $("verReload").addEventListener("click", ()=> location.reload());
-  $("guideRetry").addEventListener("click", ()=>{ openGuide().then(()=>{ if(_view==="guide") place({}); }); });
-  const gl=$("guideLink"); gl.dataset.view="guide";
-  // 利用ガイドの入口に指が乗ったら、本文を先に頼んでおく（押したときに待たない）
-  [gl, document.querySelector('#homeView a[data-view="guide"]')].forEach(a=>{
-    if(a) ["pointerenter","focus","touchstart"].forEach(ev=> a.addEventListener(ev, ()=>{ if(NAV.ready) fetchGuide().catch(()=>{}); }, { passive:true }));
-  });
-  $("guideTree").addEventListener("click", (e)=>{ const a=e.target.closest("a[data-sec]"); if(!a) return; e.preventDefault(); land(a.dataset.sec); });
-}
-
-// ── 新しい版の確かめ（ver.js を毎回取り直し、開いている版と比べる） ──
-//   ① 開いた直後に新しい版が見つかり、まだ何も触っていない → 1回だけ自動で読み直す（同じ版で2回は読み直さない）
-//   ② 触ったあと・Google から戻った直後 → 帯「新しい版があります（いま … → 新 …）［読み直す］」
-const VER = { touched:false, last:"" };
-const VER_SKEY = "pos_abc_ver_reloaded_v1";
-window.__posVer = function(b){
-  b = String(b||""); if(!b || !BUILD || b===BUILD) return;
-  VER.last = b;
-  let done=""; try{ done=sessionStorage.getItem(VER_SKEY)||""; }catch(_){}
-  if(!VER.touched && !window.__posFromOAuth && done!==b){
-    try{ sessionStorage.setItem(VER_SKEY, b); }catch(_){}
-    location.reload(); return;
-  }
-  const band=$("verBand"); if(!band) return;
-  $("verText").textContent = `新しい版があります（いま ${BUILD} → 新 ${b}）`;
-  band.hidden=false;
-};
-function verCheck(){
-  try{
-    const s=document.createElement("script");
-    s.src="ver.js?t="+Date.now();
-    s.onload=s.onerror=()=>{ try{ s.remove(); }catch(_){} };
-    document.head.appendChild(s);
-  }catch(_){}
-}
-["pointerdown","keydown"].forEach(ev=> document.addEventListener(ev, ()=>{ VER.touched=true; }, { capture:true, once:true }));
-document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="visible") verCheck(); });
-setInterval(verCheck, 30*60*1000);
-
-// ── 単品分析の中の目次（左のサイドの地図の下）: 押すとその所へ・送ると今いる所に色の面 ──
-let _sideLock=0;
-function setSideCur(id){
-  document.querySelectorAll("#sideNav a[data-sec]").forEach(a=>{ const on=a.dataset.sec===id; a.classList.toggle("on", on); if(on) a.setAttribute("aria-current","true"); else a.removeAttribute("aria-current"); });
-}
-function sideNavSync(){
-  if(_view!=="item" || Date.now()<_sideLock) return;
-  const hdr=$("hdr"), top=(hdr?hdr.getBoundingClientRect().bottom:0)+40;
-  let cur="secCond";
-  for(const [id] of ITEM_SECS){
-    const el=$(id); if(!el || el.style.display==="none" || el.offsetParent===null) continue;
-    if(el.getBoundingClientRect().top<=top) cur=id;
-  }
-  // いちばん下まで送ったら、見えている最後の所
-  if(window.innerHeight+window.scrollY >= document.documentElement.scrollHeight-4){
-    const rc=$("rankCard"); if(rc && rc.style.display!=="none" && rc.getBoundingClientRect().top<window.innerHeight) cur="rankCard";
-  }
-  setSideCur(cur);
-}
-function bindSideNav(){
-  $("sideNav").addEventListener("click", (e)=>{
-    const a=e.target.closest("a[data-sec]"); if(!a) return;
-    e.preventDefault();
-    land(a.dataset.sec);
-  });
-}
-
-// ── 表の見出しの写し: ページを送って、本物の見出しが上の帯（と一覧の見出しの段）の下に隠れたときだけ、同じ見出しを帯のすぐ下に出す ──
-//   写しの枠は本物の枠と同じ幅・同じ横の位置（横に送ったら写しも同じだけ送る）。左に残す列も、本物と同じ CSS で残る。押せない・読み上げない。
-const STICKY_FRAMES = [
-  { wrap:()=>document.querySelector("#rankCard .tbl-wrap"), under:()=>document.querySelector("#rankCard .rank-head") },
-  { wrap:()=>document.querySelector("#nameSplitPanel .nsp-wrap") },
-  { wrap:()=>document.querySelector("#blankNameNote .note-list") },
-  { wrap:()=>document.querySelector("#dataGapNote .note-list") },
-  { wrap:()=>document.querySelector("#wasteExclNote .note-list") }
-];
-const _clones = new Map();   // wrap → { box, table, sig }
-let _stickyRaf=0;
-function stickySync(){ if(_stickyRaf) return; _stickyRaf=requestAnimationFrame(()=>{ _stickyRaf=0; stickyRun(); }); }
-function stickyRun(){
-  const host=$("stickyClones"); if(!host) return;
-  const hdr=$("hdr"); const hb=hdr?hdr.getBoundingClientRect().bottom:0;
-  const seen=new Set();
-  for(const f of STICKY_FRAMES){
-    const wrap=f.wrap(); if(!wrap) continue;
-    const table=wrap.querySelector("table"), thead=table && table.tHead;
-    if(!thead || !thead.rows.length) continue;
-    seen.add(wrap);
-    if(!wrap.dataset.stk){ wrap.dataset.stk="1"; wrap.addEventListener("scroll", stickySync, { passive:true }); }
-    let line=hb;
-    if(f.under){ const u=f.under(); if(u){ const ur=u.getBoundingClientRect(); if(getComputedStyle(u).position==="sticky" && ur.top<=hb+2 && ur.bottom>hb) line=ur.bottom; } }
-    const wr=wrap.getBoundingClientRect(), th=thead.getBoundingClientRect();
-    const show = wrap.offsetParent!==null && th.top < line-1 && wr.bottom > line + th.height + 4 && wr.top < line;
-    let c=_clones.get(wrap);
-    if(!show){ if(c) c.box.hidden=true; continue; }
-    // 写しを作る（見出しが変わったときだけ作り直す）
-    const sig=thead.textContent+"|"+table.className+"|"+Math.round(th.width);
-    if(!c || c.sig!==sig){
-      if(c) c.box.remove();
-      const box=document.createElement("div"); box.className="stk-clone";
-      const t=document.createElement("table"); t.className=table.className;
-      if(table.id) t.dataset.of=table.id;
-      t.appendChild(thead.cloneNode(true));
-      box.appendChild(t); host.appendChild(box);
-      // 列の幅を本物にそろえる
-      const src=thead.rows[0].cells, dst=t.tHead.rows[0].cells;
-      for(let i=0;i<src.length && i<dst.length;i++){ const w=src[i].getBoundingClientRect().width+"px"; dst[i].style.width=w; dst[i].style.minWidth=w; dst[i].style.maxWidth=w; }
-      t.style.width=th.width+"px";
-      c={ box, table:t, sig }; _clones.set(wrap, c);
-    }
-    c.box.hidden=false;
-    c.box.style.top=line+"px";
-    c.box.style.left=(wr.left+wrap.clientLeft)+"px";
-    c.box.style.width=wrap.clientWidth+"px";
-    c.box.scrollLeft=wrap.scrollLeft;
-  }
-  for(const [w,c] of _clones){ if(!seen.has(w) || !document.body.contains(w)){ c.box.remove(); _clones.delete(w); } }
-}
-window.addEventListener("scroll", ()=>{ stickySync(); sideNavSync(); guideSpy(); }, { passive:true });
-window.addEventListener("resize", stickySync, { passive:true });
-
-// ── はじめ: 地図を作り、アドレスの画面の帯を整えてから、ログインを確かめる ──
-buildTrees();
-bindHeader();
-bindSideNav();
-render(initNav());
-setTimeout(verCheck, 1500);
-PosAuth.start(onReady, gateUI);
+init().catch(e=>setStatus("初期化エラー: "+e.message));
+</script>
+<script src="idle_detector.js?v=pos-web-2026-12-17a" defer></script>
+</body>
+</html>

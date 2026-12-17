@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="ja" data-pb-page="manual">
+
+<head>
+  <meta charset="UTF-8">
+<!-- 1217a: ここから足した物（8080 の元には無い） -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-RASDwO1NQp0vcLvjOvNJfrWWHykgJbbvFcw8RpRoXCE='; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="mitsubachi.css?v=0.4.1">
+<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-17a">
+<script src="config.js?v=pos-web-2026-12-17a"></script>
+<script src="boot.js?v=pos-web-2026-12-17a"></script>
+<script src="auth.js?v=pos-web-2026-12-17a"></script>
+<script src="pos_reader.js?v=pos-web-2026-12-17a"></script>
+<script src="pos_shim.js?v=pos-web-2026-12-17a"></script>
+<script src="store_order.js?v=pos-web-2026-12-17a"></script>
+<script src="mitsubachi.js?v=0.4.1"></script>
+<script src="pos_band.js?v=pos-web-2026-12-17a"></script>
+<!-- 1217a: ここまで -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>POS総合分析利用ガイド</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+
+    :root {
+      --grad: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      --ink: #232a38;
+      --muted: #475063;
+      --line: #e2e8f0;
+      --brand: #5a3da8;
+    }
+
+    body {
+      font-family: 'Noto Sans JP', -apple-system, "Segoe UI", sans-serif;
+      background: var(--grad);
+      min-height: 100vh;
+      color: var(--ink);
+      padding: 1.8rem 1.6rem 4rem;
+      font-size: 17px;
+      line-height: 1.85;
+    }
+
+    .container { max-width: 1500px; margin: 0 auto; }
+
+    /* ===== ページ見出し ===== */
+    header.page {
+      text-align: center;
+      color: white;
+      margin-bottom: 1.6rem;
+    }
+    header.page h1 {
+      font-size: 2.3rem;
+      font-weight: 700;
+      text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.2);
+    }
+    header.page .subtitle {
+      font-size: 1.1rem;
+      opacity: 0.92;
+      margin-top: 0.35rem;
+    }
+    .home-link {
+      display: inline-block;
+      color: white;
+      text-decoration: none;
+      padding: 0.45rem 1.1rem;
+      margin-top: 0.9rem;
+      background: rgba(255, 255, 255, 0.15);
+      border-radius: 8px;
+      transition: all 0.2s;
+      font-size: 1rem;
+    }
+    .home-link:hover { background: rgba(255, 255, 255, 0.32); }
+
+    /* ===== 2カラム（サイド目次 + 本文） ===== */
+    .layout {
+      display: grid;
+      grid-template-columns: 300px minmax(0, 1fr);
+      gap: 2rem;
+      align-items: start;
+    }
+
+    /* ===== サイド目次（固定・スクロールスパイ） ===== */
+    aside.toc {
+      position: sticky;
+      top: 1.4rem;
+      max-height: calc(100vh - 2.8rem);
+      overflow-y: auto;
+      background: rgba(255, 255, 255, 0.97);
+      border-radius: 16px;
+      padding: 1.2rem 1rem;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+    }
+    aside.toc .toc-head {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--brand);
+      padding: 0 0.5rem 0.6rem;
+      border-bottom: 2px solid var(--line);
+      margin-bottom: 0.5rem;
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    aside.toc .group-title {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: #94a0b8;
+      letter-spacing: 0.04em;
+      margin: 0.85rem 0.5rem 0.25rem;
+    }
+    aside.toc nav a {
+      display: block;
+      padding: 0.4rem 0.75rem;
+      margin: 0.1rem 0;
+      border-radius: 8px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.96rem;
+      line-height: 1.5;
+      border-left: 3px solid transparent;
+      transition: background 0.15s, color 0.15s;
+    }
+    aside.toc nav a:hover { background: #f3f0fb; color: var(--brand); }
+    aside.toc nav a.active {
+      background: #ede9fb;
+      color: #4c2889;
+      font-weight: 700;
+      border-left-color: #7c4dff;
+    }
+    aside.toc nav a .num {
+      display: inline-block;
+      min-width: 1.4em;
+      color: #a0aec0;
+      font-weight: 600;
+    }
+    aside.toc nav a.active .num { color: #7c4dff; }
+
+    /* ===== 本文 ===== */
+    main.content { min-width: 0; }
+
+    .card {
+      background: rgba(255, 255, 255, 0.97);
+      border-radius: 16px;
+      padding: 1.7rem 2.1rem;
+      margin-bottom: 1.4rem;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
+      border-top: 4px solid transparent;
+      border-image: var(--grad) 1;
+      scroll-margin-top: 1.2rem;
+    }
+    .card h2 {
+      font-size: 1.55rem;
+      color: var(--ink);
+      margin-bottom: 1rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 2px solid var(--line);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .card h3 {
+      font-size: 1.18rem;
+      color: var(--brand);
+      margin: 1.4rem 0 0.5rem;
+    }
+    .card p { color: var(--muted); margin-bottom: 0.7rem; }
+    .card ul, .card ol { color: var(--muted); margin: 0.4rem 0 0.9rem 1.6rem; }
+    .card li { margin-bottom: 0.35rem; }
+    strong { color: var(--ink); }
+
+    .badge {
+      display: inline-block;
+      font-size: 0.8rem;
+      font-weight: 700;
+      padding: 0.15rem 0.7rem;
+      border-radius: 12px;
+      color: white;
+      vertical-align: middle;
+    }
+    .badge.hq { background: #667eea; }
+    .badge.store { background: #38a169; }
+    .badge.active { background: #38a169; }
+    .badge.beta { background: #4c7cf3; }
+    .badge.planned { background: #a0aec0; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 0.7rem 0 1rem;
+      font-size: 0.98rem;
+    }
+    th, td {
+      border: 1px solid var(--line);
+      padding: 0.55rem 0.8rem;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: #f3f0fb; color: var(--ink); font-weight: 700; }
+    td { color: var(--muted); }
+    td a, .card p a { color: var(--brand); font-weight: 600; }
+
+    .flow {
+      background: #faf9ff;
+      border: 1px solid #e9e4f7;
+      border-radius: 10px;
+      padding: 0.9rem 1.2rem;
+      font-weight: 500;
+      color: var(--ink);
+      margin: 0.6rem 0 1rem;
+    }
+    .flow .step { display: inline-block; }
+    .flow .arrow { color: #a0aec0; margin: 0 0.55rem; font-weight: 700; }
+
+    .note {
+      background: #fffbe6;
+      border-left: 4px solid #f6c343;
+      border-radius: 0 8px 8px 0;
+      padding: 0.8rem 1.1rem;
+      margin: 0.8rem 0;
+      font-size: 0.97rem;
+      color: #7a5c00;
+    }
+    .note.good { background: #e9f9ef; border-left-color: #38a169; color: #22543d; }
+    .note.info { background: #ebf4ff; border-left-color: #4c7cf3; color: #2a4365; }
+
+    code, .kbd {
+      font-family: "Consolas", "Courier New", monospace;
+      background: #edf0f7;
+      border-radius: 4px;
+      padding: 0.1rem 0.45rem;
+      font-size: 0.92em;
+      color: #44337a;
+    }
+
+    .pill {
+      display: inline-block;
+      background: #edf2f7;
+      border-radius: 14px;
+      padding: 0.18rem 0.8rem;
+      font-size: 0.92rem;
+      font-weight: 500;
+      margin: 0.15rem 0.2rem 0.15rem 0;
+      color: #4a5568;
+    }
+
+    footer.page {
+      text-align: center;
+      color: rgba(255, 255, 255, 0.85);
+      font-size: 0.92rem;
+      margin-top: 2rem;
+    }
+
+    /* ===== 狭い画面では1カラムに ===== */
+    @media (max-width: 1000px) {
+      .layout { grid-template-columns: 1fr; }
+      aside.toc { position: static; max-height: none; margin-bottom: 1.4rem; }
+      header.page h1 { font-size: 1.85rem; }
+      .card { padding: 1.3rem 1.3rem; }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <header class="page">
+      <h1>📘 POS総合分析利用ガイド</h1>
+      <p class="subtitle">Aコープ POSデータ分析システム — 操作ガイド</p>
+      <a href="index.html" class="home-link">← モード選択（ホーム）に戻る</a>
+    </header>
+
+    <div class="layout">
+      <!-- ===== サイド目次 ===== -->
+      <aside class="toc">
+        <div class="toc-head">📑 目次</div>
+        <nav>
+          <div class="group-title">はじめに</div>
+          <a href="#overview"><span class="num">1</span>システムの概要</a>
+          <a href="#login"><span class="num">2</span>ログイン・ログアウト</a>
+          <a href="#modes"><span class="num">3</span>分析モードの早見表</a>
+          <a href="#flow"><span class="num">4</span>起動から分析画面まで</a>
+
+          <div class="group-title">モード別ガイド</div>
+          <a href="#guide-timeband"><span class="num">5</span>時間帯動向モード（全体／店舗別）</a>
+          <a href="#guide-abc"><span class="num">6</span>単品分析モード（単品ABC・ロス率分析）</a>
+          <a href="#guide-trend" style="display:none"><span class="num">7</span>時系列対比モード</a><!-- TREND_BETA_HIDE_V1（2026-11-05 PO） -->
+          <a href="#guide-weekday" style="display:none"><span class="num">8</span>曜日指数動向モード</a><!-- WEEKDAY_HIDE_V1（2026-10-28 PO） -->
+
+          <div class="group-title">困ったときは</div>
+          <a href="#data"><span class="num">9</span>データ更新について</a>
+          <a href="#faq"><span class="num">10</span>よくある質問（FAQ）</a>
+        </nav>
+      </aside>
+
+      <!-- ===== 本文 ===== -->
+      <main class="content">
+        <div id="pbGuideBody" aria-live="polite"></div>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    // ===== サイド目次：スクロールスパイ（閲覧中の章をハイライト） =====
+    window.__pbGuideSpy = (function () {
+      var links = Array.prototype.slice.call(document.querySelectorAll('aside.toc nav a[href^="#"]'));
+      var sections = [];
+      links.forEach(function (a) {
+        var el = document.getElementById(a.getAttribute('href').slice(1));
+        if (el) sections.push({ id: el.id, el: el });
+      });
+      var current = null;
+      function setActive(id) {
+        if (id === current) return;
+        current = id;
+        links.forEach(function (l) {
+          l.classList.toggle('active', l.getAttribute('href') === '#' + id);
+        });
+      }
+      // ビューポート上端から約140px の読み取り位置を基準に、そこに到達している最後の章を採用
+      function update() {
+        if (!sections.length) return;
+        var cur = sections[0].id;
+        for (var i = 0; i < sections.length; i++) {
+          if (sections[i].el.getBoundingClientRect().top <= 140) cur = sections[i].id;
+          else break;
+        }
+        setActive(cur);
+      }
+      window.addEventListener('scroll', update, { passive: true });
+      window.addEventListener('resize', update, { passive: true });
+      // クリック時は即ハイライト（スムーズスクロールはCSSのscroll-behaviorで実施）
+      links.forEach(function (a) {
+        a.addEventListener('click', function () { setActive(a.getAttribute('href').slice(1)); });
+      });
+      update();
+    });
+  </script>
+  <script src="idle_detector.js?v=pos-web-2026-12-17a" defer></script>
+</body>
+
+</html>

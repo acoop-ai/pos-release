@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="ja" data-pb-page="store_picker">
+<head>
+<meta charset="UTF-8">
+<!-- 1217a: ここから足した物（8080 の元には無い） -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-4ejBdlh+sG5oRKfcb3qjyx7c8D9UyIBfX6NnvD8huN0='; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="mitsubachi.css?v=0.4.1">
+<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-17a">
+<script src="config.js?v=pos-web-2026-12-17a"></script>
+<script src="boot.js?v=pos-web-2026-12-17a"></script>
+<script src="auth.js?v=pos-web-2026-12-17a"></script>
+<script src="pos_reader.js?v=pos-web-2026-12-17a"></script>
+<script src="pos_shim.js?v=pos-web-2026-12-17a"></script>
+<script src="store_order.js?v=pos-web-2026-12-17a"></script>
+<script src="search-norm.js?v=pos-web-2026-12-17a"></script>
+<script src="search-words.js?v=pos-web-2026-12-17a"></script>
+<script src="mitsubachi.js?v=0.4.1"></script>
+<script src="pos_band.js?v=pos-web-2026-12-17a"></script>
+<!-- 1217a: ここまで -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>店舗選択 — 時間帯動向(店舗別)</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family: 'Noto Sans JP', -apple-system, "Segoe UI", sans-serif;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    min-height: 100vh; padding: 2rem;
+    display: flex; align-items: flex-start; justify-content: center;
+  }
+  .container { max-width: 1000px; width: 100%; }
+  header { text-align: center; color: white; margin-bottom: 2rem; }
+  h1 { font-size: 2rem; margin-bottom: 0.5rem; text-shadow: 2px 2px 4px rgba(0,0,0,0.2); }
+  .subtitle { font-size: 1rem; opacity: 0.9; }
+  .home-link {
+    display: inline-block; color: white;
+    text-decoration: none; padding: 0.4rem 1rem; margin-top: 0.5rem;
+    background: rgba(255,255,255,0.15); border-radius: 6px;
+    transition: all .2s;
+  }
+  .home-link:hover { background: rgba(255,255,255,0.3); }
+  .panel {
+    background: white; border-radius: 16px; padding: 1.5rem;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+  }
+  .status { padding: 0.75rem 1rem; margin-bottom: 1rem; border-radius: 8px; font-size: 0.9rem; }
+  .status.info { background: #e6fffa; color: #234e52; border-left: 4px solid #38b2ac; }
+  .status.error { background: #fed7d7; color: #742a2a; border-left: 4px solid #e53e3e; }
+  .status.loading { background: #fefcbf; color: #5f370e; border-left: 4px solid #d69e2e; }
+  .search-box {
+    width: 100%; padding: 0.75rem 1rem; margin-bottom: 1rem;
+    border: 2px solid #e2e8f0; border-radius: 8px;
+    font-size: 1rem; font-family: inherit; transition: all .15s;
+  }
+  .search-box:focus {
+    outline: none; border-color: #667eea;
+    box-shadow: 0 0 0 3px rgba(102,126,234,0.15);
+  }
+  .area-group { margin-bottom: 1rem; }
+  .area-title {
+    font-size: 0.85rem; color: #718096; font-weight: 700;
+    padding: 0.5rem 0; border-bottom: 1px solid #edf2f7; margin-bottom: 0.5rem;
+    text-transform: uppercase; letter-spacing: 0.05em;
+  }
+  .stores { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 0.5rem; }
+  .store-card {
+    background: #f7fafc; border: 1px solid #e2e8f0; border-radius: 8px;
+    padding: 0.75rem 1rem; cursor: pointer; transition: all .15s; text-decoration: none; color: inherit;
+    display: grid; grid-template-columns: 70px 1fr auto; gap: 0.5rem; align-items: center;
+  }
+  .store-card:hover {
+    background: #667eea; color: white; border-color: #667eea;
+    transform: translateY(-1px); box-shadow: 0 4px 8px rgba(102,126,234,0.3);
+  }
+  .store-card .code { font-weight: 700; font-size: 0.9rem; opacity: 0.85; }
+  .store-card .name { font-size: 1rem; }
+  .store-card .area {
+    font-size: 0.75rem; opacity: 0.7;
+    background: rgba(102,126,234,0.1); padding: 0.15rem 0.5rem;
+    border-radius: 10px;
+  }
+  .store-card:hover .area {
+    background: rgba(255,255,255,0.25); opacity: 1;
+  }
+  .area-group.hidden { display: none; }
+
+  /* 2026-05-18 第13-B P1 → 第15-A P1 (再点検) : 店舗カード → timeband_ui 遷移時のローディング overlay
+     （CSV 13ヶ月分読込で 1〜2秒かかるため視覚的フィードバックでユーザー安心感向上）
+     【第15-A P1 修正】ユーザー実機検証「フリーズしているように感じる」報告への対応:
+       (1) z-index を 9999 → 2147483647 (32bit int 最大値) で業務ポータル/iframe より上に確実配置
+       (2) opacity transition 撤去 → display:flex 直接設定で即時表示（200ms setTimeout 内に確実描画）
+       (3) 背景濃度 0.55 → 0.7 で「動かない感」を払拭
+       (4) クリックされた store-card 自体にも .clicked クラスで色変化（即時視覚 feedback） */
+  .loading-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.7);
+    display: none; align-items: center; justify-content: center;
+    z-index: 2147483647; flex-direction: column; gap: 1rem; color: white;
+  }
+  .loading-overlay.show { display: flex; }
+  .loading-overlay .spinner {
+    width: 72px; height: 72px;
+    border: 6px solid rgba(255,255,255,0.25);
+    border-top-color: white;
+    border-radius: 50%;
+    animation: lp-spin 0.8s linear infinite;
+  }
+  @keyframes lp-spin { to { transform: rotate(360deg); } }
+  .loading-overlay .loading-text {
+    font-size: 1.3rem; font-weight: 700;
+    text-shadow: 1px 1px 3px rgba(0,0,0,0.6);
+  }
+  .loading-overlay .loading-sub {
+    font-size: 0.95rem; opacity: 0.9;
+    text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
+  }
+  /* クリック直後の store-card 自体も視覚反応（overlay 表示前の 0 〜 200ms に効く） */
+  .store-card.clicked {
+    background: #4c51bf !important;
+    color: white !important;
+    border-color: #4c51bf !important;
+    transform: scale(0.98);
+    box-shadow: inset 0 0 0 3px white, 0 4px 12px rgba(76,81,191,0.5);
+  }
+  .store-card.clicked .area {
+    background: rgba(255,255,255,0.25);
+    opacity: 1;
+  }
+  .store-card.clicked .code {
+    color: white;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>🏪 店舗選択</h1>
+    <p class="subtitle">時間帯動向を見たい店舗を選んでください<span id="dataFreshPill" style="display:inline-block;margin-left:.6rem;padding:2px 10px;border-radius:999px;background:#edf2f7;color:#2d3748;font-size:.78rem;font-weight:600;vertical-align:middle;">データ更新：—</span></p>
+    <a href="index.html" class="home-link">← モード選択に戻る</a>
+  </header>
+
+  <div class="panel">
+    <input type="text" id="searchBox" class="search-box"
+           placeholder="🔍 店舗コードまたは店舗名で絞り込み..." autocomplete="off" />
+    <div id="status" class="status loading">店舗マスタ読込中…</div>
+    <div id="storeList"></div>
+  </div>
+</div>
+
+<!-- 2026-05-18 第13-B P1 → 第15-A P1 (再点検): 店舗選択→timeband_ui 遷移ローディング overlay
+     【第15-A P1】 role="alert" + aria-busy="true" で SR にも遷移開始を通知 -->
+<div id="loadingOverlay" class="loading-overlay" role="alert" aria-live="assertive" aria-busy="true" aria-hidden="true">
+  <div class="spinner"></div>
+  <div class="loading-text" id="loadingText">📊 データを準備中...</div>
+  <div class="loading-sub">データを読み込んでいます…</div>
+</div>
+
+<script>
+"use strict";
+const EXPORT_DIR = "../../data/out/export";
+const TARGET_UI = "timeband_ui_v9_35.html";
+
+function parseLine(line){const r=[];let cur="",inQ=false;for(let i=0;i<line.length;i++){const c=line[i];if(inQ){if(c==='"'){if(line[i+1]==='"'){cur+='"';i++}else inQ=false}else cur+=c}else{if(c===','){r.push(cur);cur=""}else if(c==='"')inQ=true;else cur+=c}}r.push(cur);return r}
+function parseCsv(t){const lines=t.split(/\r?\n/).filter(l=>l.length>0);if(!lines.length)return[];const h=parseLine(lines[0]);return lines.slice(1).map(line=>{const f=parseLine(line);const o={};h.forEach((H,i)=>o[H]=f[i]!==undefined?f[i]:"");return o})}
+function escapeHtml(s){return String(s||"").replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+
+// 2026-05-18 第13-B P1 → 第15-A P1 (再点検): ローディング overlay 表示
+//   【第15-A P1 修正】
+//     - classList ではなく style.display を直接 'flex' に設定（CSS 競合に強い）
+//     - opacity transition 撤去で「即時表示」（200ms setTimeout 内に確実描画）
+function showLoading(storeCode, storeName) {
+  const ov = document.getElementById("loadingOverlay");
+  const txt = document.getElementById("loadingText");
+  if (!ov) return;
+  if (txt) {
+    const label = storeName ? `${storeCode} ${storeName}` : storeCode;
+    txt.textContent = `📊 ${label} のデータを準備中...`;
+  }
+  ov.classList.add("show");
+  ov.style.display = "flex";   // 念のため直接設定（CSS class 上書き対策）
+  ov.style.opacity = "1";       // transition 撤去済だが念のため
+  ov.setAttribute("aria-hidden", "false");
+  ov.setAttribute("aria-busy", "true");
+}
+
+    // 2026-08-22 HQ-Claude: 事前生成物の鮮度を利用者に見せる（Dev承認 §0-⑤）。
+    //   古いまま静かに正しい顔をする異常は、表示が無いと誰も気づけないため。
+    function _renderDataFresh(genAt) {
+      try {
+        var el = document.getElementById("dataFreshPill");
+        if (!el || !genAt) return;
+        var d = new Date(String(genAt).replace(" ", "T"));
+        if (isNaN(d.getTime())) return;
+        var p = function (n) { return String(n).padStart(2, "0"); };
+        el.textContent = "データ更新：" + d.getFullYear() + "/" + p(d.getMonth() + 1) + "/" +
+          p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+        var hrs = (Date.now() - d.getTime()) / 3600000;
+        if (hrs > 36) {                       // 日次更新なので36時間超は明らかに異常
+          el.style.background = "#c53030"; el.style.color = "#fff";
+          el.title = "最終更新から約" + Math.floor(hrs) + "時間経過しています";
+        }
+      } catch (e) { /* 表示だけの機能なので、失敗しても本体を止めない */ }
+    }
+(async () => {
+  try {
+    const [stores, manifest] = await Promise.all([
+      fetch(`${EXPORT_DIR}/store_master_latest.csv`,{cache:"no-cache"}).then(r=>r.text()).then(parseCsv),
+      fetch(`${EXPORT_DIR}/manifest.json`,{cache:"no-cache"}).then(r=>r.json()).catch(()=>({months:[]})),
+    ]);
+    _renderDataFresh(manifest && manifest.generated_at);   // 2026-08-22: 鮮度表示（表示のみ）
+
+    // build set of stores with data (from manifest items)
+    const storesWithData = new Set();
+    (manifest.months || []).forEach(m => {
+      Object.keys((m.files && m.files.items) || {}).forEach(k => {
+        const [s] = k.split("|");
+        if (s) storesWithData.add(s);
+      });
+    });
+
+    // merge store_master with stores from data (700番台 11 店舗対応・第8-F 暫定)
+    const masterByCode = new Map();
+    stores.forEach(s => {
+      const code = (s.store_code || "").trim();
+      if (code) masterByCode.set(code, {
+        code,
+        name: (s.store_name || "").trim() || `(名称未登録)`,
+        area: (s.area_code || "").trim() || "未分類",
+      });
+    });
+    // store_master に無いが data にある店舗は仮表示
+    storesWithData.forEach(code => {
+      if (!masterByCode.has(code)) {
+        masterByCode.set(code, { code, name: "(店舗マスタ未登録)", area: "未分類" });
+      }
+    });
+
+    // group by area
+    const byArea = new Map();
+    [...masterByCode.values()].forEach(s => {
+      if (!byArea.has(s.area)) byArea.set(s.area, []);
+      byArea.get(s.area).push(s);
+    });
+
+    const list = document.getElementById("storeList");
+    list.innerHTML = "";
+    if (byArea.size === 0) {
+      document.getElementById("status").textContent = "店舗データが見つかりません。";
+      document.getElementById("status").className = "status error";
+      return;
+    }
+    [...byArea.keys()].sort(window.PosOrder.areaCmp(byArea)).forEach(area => {
+      const grp = document.createElement("div");
+      grp.className = "area-group";
+      grp.dataset.area = area;
+      grp.innerHTML = `<div class="area-title">エリア ${escapeHtml(area)}</div>`;
+      const grid = document.createElement("div");
+      grid.className = "stores";
+      byArea.get(area).sort(window.PosOrder.storeCmp).forEach(s => {
+        const a = document.createElement("a");
+        a.className = "store-card";
+        a.href = `${TARGET_UI}?store=${encodeURIComponent(s.code)}`;
+        a.dataset.code = s.code.toLowerCase();
+        a.dataset.name = s.name.toLowerCase();
+        a.dataset.storeCode = s.code;
+        a.dataset.storeName = s.name;
+        a.innerHTML = `
+          <div class="code">${escapeHtml(s.code)}</div>
+          <div class="name">${escapeHtml(s.name)}</div>
+          <div class="area">${escapeHtml(s.area)}</div>
+        `;
+        // 2026-05-18 第13-B P1 → 第15-A P1 (再点検): クリック時にローディング overlay を表示してから遷移
+        //   - href 属性は維持（右クリック「新しいタブで開く」も従来通り動作）
+        //   - 通常クリックは preventDefault → ボタン視覚反応 → overlay 表示 → 200ms 後に location.href で遷移
+        //   - Ctrl/Cmd/Shift/中クリック(button===1)は新タブを開く操作なので overlay スキップ
+        //   【第15-A P1 修正】 ユーザー実機「フリーズしているように感じる」報告への対応:
+        //     (a) クリックされた store-card 自体に .clicked クラス追加 → 即時に色変化（0ms フィードバック）
+        //     (b) setTimeout 50ms → 200ms に延長して overlay の描画時間を確実に確保
+        //     (c) async/await で reflow を挟み、ブラウザに描画機会を必ず与える
+        a.addEventListener("click", async (e) => {
+          if (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1) return; // ブラウザ既定動作に委ねる
+          e.preventDefault();
+          // (a) ボタン自体の即時視覚反応（overlay 描画より先に色変化）
+          a.classList.add("clicked");
+          // (b) overlay 表示
+          showLoading(s.code, s.name);
+          // (c) ブラウザに描画機会を確実に与える（requestAnimationFrame 2 周分 ≒ 32ms + 待機 200ms）
+          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          await new Promise(r => setTimeout(r, 200));
+          window.location.href = a.href;
+        });
+        grid.appendChild(a);
+      });
+      grp.appendChild(grid);
+      list.appendChild(grp);
+    });
+    document.getElementById("status").textContent =
+      `${masterByCode.size} 店舗からお選びください（13ヶ月分のデータが利用可能）。`;
+    document.getElementById("status").className = "status info";
+
+    // 検索フィルタ（店舗コード or 店舗名）
+    const searchBox = document.getElementById("searchBox");
+    searchBox.addEventListener("input", () => {
+      const q = searchBox.value.trim().toLowerCase();
+      const cards = list.querySelectorAll(".store-card");
+      let visibleCount = 0;
+      cards.forEach(card => {
+        const match = !q || window.PosFind.hit(card.dataset.storeCode + " " + card.dataset.storeName, searchBox.value);
+        card.style.display = match ? "" : "none";
+        if (match) visibleCount++;
+      });
+      // エリアグループは内部に表示中カードが無ければ非表示
+      list.querySelectorAll(".area-group").forEach(grp => {
+        const anyVisible = [...grp.querySelectorAll(".store-card")].some(c => c.style.display !== "none");
+        grp.classList.toggle("hidden", !anyVisible);
+      });
+      const status = document.getElementById("status");
+      if (q) {
+        status.textContent = `🔍 「${q}」 ${visibleCount} 店舗ヒット`;
+      } else {
+        status.textContent = `${masterByCode.size} 店舗からお選びください（13ヶ月分のデータが利用可能）。`;
+      }
+    });
+  } catch (err) {
+    document.getElementById("status").textContent = "読込失敗: " + err.message;
+    document.getElementById("status").className = "status error";
+    console.error(err);
+  }
+})();
+</script>
+    <script src="idle_detector.js?v=pos-web-2026-12-17a" defer></script>
+</body>
+</html>

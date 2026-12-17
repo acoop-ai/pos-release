@@ -11,14 +11,13 @@
 (function(){
   "use strict";
   const DB_NAME = "pos_abc_cache_v1", DB_STORE = "b";
-  const NAME_RE = /^(?:t_[a-z_]{1,40}|days|item_s\d{1,4}_d(?:\d{1,6}|x)_\d{6}|item_all_d(?:\d{1,6}|x)_\d{6}|loss_s\d{1,4}_\d{6}|loss_all_\d{6}|waste_\d{6})$/;
+  const NAME_RE = /^(?:t_[a-z_]{1,40}|days|item_s\d{1,4}_d(?:\d{1,6}|x)_\d{6}|item_all_d(?:\d{1,6}|x)_\d{6}|loss_s\d{1,4}_\d{6}|loss_all_\d{6}|waste_\d{6}|tb_all_\d{6}|tb_s\d{1,4}_\d{6}|tbk_s\d{1,4}_\d{6}|tbi_s\d{1,4}_d(?:\d{1,6}|x)_\d{6}|m_[0-9a-f]{12}_\d{1,3})$/;
   const MAX_NAMES = 40, MAX_BYTES = 4 * 1024 * 1024, PARALLEL = 3;
   const INDEX_TTL = 30 * 60 * 1000;   // 開いたままの画面は、30 分たったら次の実行の前に目次を取り直す
   const GIVEUP_INDEX = 30000, GIVEUP_GET = 60000;   // 目次は 30 秒・束（1回 約 4MB まで）は 60 秒で待つのをやめる（固まったままにしない）
   const MEM_MAX = 40e6;               // 字の控え（メモリ）の上限（字数・約 80MB）。超えたら古い物から捨てる（読み分けた行は app.js が別に覚える）
 
-  let idx = null, idxAt = 0, idxPromise = null, info = { email:"", build:"", lan:"" };
-  const LAN_RE = /^https?:[/][/][A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:[/][A-Za-z0-9._~/-]*)?$/;
+  let idx = null, idxAt = 0, idxPromise = null, info = { email:"", build:"" };
   const cached = new Set();           // IndexedDB にある「名前@版」
   let cachedReady = null;
   const mem = new Map();              // 「名前@版」→ 字（このタブの間だけ）
@@ -33,6 +32,7 @@
   function fail(r, what){
     if(r && r.auth) return err(r.error || "ログインの期限が切れました。もう一度ログインしてください。", { auth:true });
     if(r && r.nodata) return err(r.error || "数がまだ届いていません。", { nodata:true });
+    if(r && r.dev) return err(r.error || "開発中です。いまは開けません。", { dev:true });
     return err((r && r.error) || (what + "を読めませんでした。"));
   }
 
@@ -117,20 +117,35 @@
   }
 
   // ── 目次 ──
+  //   取った目次（縮めたまま）は、このタブの間 30 分まで控える（sessionStorage）。画面を移るたびに窓口へ行かない
+  //   ログアウトで消す。朝の入れ替えで束が無くなっていたら、読み手（pos_shim.js）が目次を取り直す
+  const IDX_KEY = "pos_idx_v1";
+  function idxSave(r, at){ try{ sessionStorage.setItem(IDX_KEY, JSON.stringify({ at:at, gz:r.gz, email:String(r.email || ""), build:String(r.build || "") })); }catch(e){ /* 控えられなくても動く */ } }
+  function idxLoad(){
+    try{
+      const o = JSON.parse(sessionStorage.getItem(IDX_KEY) || "null");
+      if(o && typeof o.gz === "string" && typeof o.at === "number" && o.at <= Date.now() && Date.now() - o.at < INDEX_TTL) return o;
+    }catch(e){ /* 読めなければ窓口へ */ }
+    return null;
+  }
   async function index(force){
     if(idx && !force && Date.now() - idxAt < INDEX_TTL) return idx;
     if(idxPromise && !force) return idxPromise;
     idxPromise = (async function(){
       const keysP = loadCachedKeys();
-      // ログインの返事に入っていた目次（最初の1回だけ・頼み直し〈force〉では使わない）。無ければ窓口に頼む
-      let r = (!force && window.PosAuth && window.PosAuth.takeIndex) ? window.PosAuth.takeIndex() : null;
+      // ① ログインの返事に入っていた目次（最初の1回だけ）② このタブで控えた目次（30 分まで）③ 窓口。頼み直し（force）は窓口だけ
+      let r = (!force && window.PosAuth && window.PosAuth.takeIndex) ? window.PosAuth.takeIndex() : null, at = Date.now();
       if(r) stats.indexPrimed++;
+      else if(!force && (r = idxLoad())){ stats.indexSaved = (stats.indexSaved || 0) + 1; at = r.at; r = { ok:true, gz:r.gz, email:r.email, build:r.build, saved:true }; }
       else { stats.index++; r = await call("index", null, GIVEUP_INDEX); }
       if(!r || !r.ok) throw fail(r, "目次");
       const j = JSON.parse(dec.decode(await gunzip(b64(r.gz))));
       if(!j || j.schema !== 1 || !j.b || typeof j.b !== "object") throw err("目次の形が違います。担当者にお知らせください。");
-      idx = j; idxAt = Date.now();
-      info = { email:String(r.email || ""), build:String(r.build || ""), lan:(LAN_RE.test(String(r.lan || "")) ? String(r.lan) : "") };   // 社内 LAN の画面へのリンク（段2 まで・窓口が形を確かめた物を、ここでももう一度）
+      idx = j; idxAt = at;
+      if(!r.saved) idxSave(r, at);
+      // 控えた目次で画面は先へ進め、窓口には裏で聞き直す（待たせない）。札が切れた・開発中で答えない人なら、その場で幕を出して手元の控えを消す
+      else setTimeout(function(){ index(true).catch(function(e){ const b = window.PosBand; if(!b) return; if(e && e.dev) b.dev(); else if(e && e.auth) b.gate(e.message); }); }, 0);
+      info = { email:String(r.email || ""), build:String(r.build || "") };
       await keysP;
       setTimeout(prune, 1500);
       return { idx:j, email:r.email || "", build:r.build || "" };
@@ -249,9 +264,113 @@
     return { text, missing };
   }
 
+  // ── 写しの束（m 族＝8080 の元のファイルを行の切れ目で分けた物）──
+  //   目次の m: { 元の場所: [元全体の印, 元の大きさ, [束の名前…]] }。束をつなげると元と1バイトも同じ
+  const PATH_RE = /^(?:items\/)?[A-Za-z0-9_.-]{1,120}\.(?:csv|json)(?:#s[A-Za-z0-9_-]{1,8})?$/;
+  // 目次に写しの束（m）が1つでもあるか。無ければ、毎朝の束づくりがまだ写しの束を作っていない（画面は「数がまだ届いていません」）
+  function hasMirror(){ return !!(idx && idx.m && typeof idx.m === "object" && Object.keys(idx.m).length); }
+  function mirror(path){
+    if(!idx || !idx.m || typeof path !== "string" || !PATH_RE.test(path) || path.indexOf("..") >= 0) return null;
+    if(!Object.prototype.hasOwnProperty.call(idx.m, path)) return null;
+    const e = idx.m[path];
+    if(!Array.isArray(e) || !Array.isArray(e[2]) || !e[2].length || !e[2].every(function(n){ return typeof n === "string" && NAME_RE.test(n) && has(n); })) return null;
+    return { ver:String(e[0] || ""), size:Number(e[1]) || 0, names:e[2].slice() };
+  }
+  // 先に取った束（縮めたまま）。控え（IndexedDB）が使えない端末でも、同じ画面の中では2度取りしない
+  const GZ_MAX = 160e6;
+  const gzMem = new Map();
+  let gzSize = 0;
+  function gzPut(key, gz){
+    if(gzMem.has(key)) return;
+    gzMem.set(key, gz); gzSize += gz.byteLength;
+    for(const k of gzMem.keys()){ if(gzSize <= GZ_MAX) break; gzSize -= gzMem.get(k).byteLength; gzMem.delete(k); }
+  }
+  /** 束をバイトのまま返す（字に直さない＝大きなファイルでも軽い）。keep:false なら控えるだけで返さない（先に取るとき）
+   *  返す物: { bytes: Map(名前 → Uint8Array), missing: [名前] } */
+  async function fetchBytes(names, opt){
+    opt = opt || {};
+    const keep = opt.keep !== false;
+    await index(false);
+    const want = [], missing = [], bytes = new Map();
+    for(const n of new Set(names)){
+      if(!NAME_RE.test(n) || !has(n)){ missing.push(n); continue; }
+      want.push(n);
+    }
+    const total = want.length; let done = 0;
+    const tick = function(){ done++; if(opt.onProgress) opt.onProgress(done, total); };
+    const need = [], waitOn = [];
+    await Promise.all(want.map(async function(n){
+      const key = n + "@" + idx.b[n][0];
+      const g = gzMem.get(key);
+      if(g){
+        if(!keep){ tick(); return; }
+        try{ bytes.set(n, await gunzip(g)); stats.memHits++; tick(); return; }catch(e){ gzMem.delete(key); }
+      }
+      if(cached.has(key)){
+        if(!keep){ tick(); return; }
+        const gz = await idbGet(key);
+        if(gz){
+          try{ bytes.set(n, await gunzip(gz)); stats.idbHits++; tick(); return; }
+          catch(e){ /* 控えが壊れていた → 窓口から取り直す */ }
+        }
+        cached.delete(key);
+      }
+      if(inflight.has(n)) waitOn.push(n); else need.push(n);
+    }));
+    // ほかの呼び出しが取りに行っている束は、もう一度頼まずに、その返事を待つ
+    const mine = new Map();
+    for(const n of need){
+      let res; const p = new Promise(function(a){ res = a; });
+      inflight.set(n, p); mine.set(n, res);
+    }
+    const settle = function(n, gz){ const r = mine.get(n); if(r){ mine.delete(n); if(inflight.get(n)) inflight.delete(n); r(gz); } };
+    try{
+      let pending = need, retried = false;
+      while(pending.length){
+        const r = await getNet(pending, null);
+        for(const n of r.missing){ if(missing.indexOf(n) < 0) missing.push(n); settle(n, null); }
+        const bad = [], recs = [];
+        for(const [n, gz] of r.got){
+          const raw = await gunzip(gz);
+          const h = await sha12(raw);
+          if(has(n) && h === idx.b[n][0]){
+            const key = n + "@" + h;
+            gzPut(key, gz);
+            recs.push({ k:key, gz:gz.buffer.slice(gz.byteOffset, gz.byteOffset + gz.byteLength), t:Date.now() });
+            if(keep) bytes.set(n, raw);
+            settle(n, gz);
+            tick();
+          }else bad.push(n);
+        }
+        idbPut(recs);   // 控えるのは待たない（同じ画面の中では gzMem を使う）
+        if(!bad.length) break;
+        if(retried) throw err("数の入れ替えの途中です（" + bad.length + " 本の版が目次と合いません）。少し待ってから、もう一度押してください。", { code:"VERSION", names:bad });
+        retried = true; stats.verRetry++;
+        await index(true);
+        pending = bad.filter(has);
+        for(const n of bad) if(!has(n)){ if(missing.indexOf(n) < 0) missing.push(n); settle(n, null); }
+      }
+    }finally{
+      for(const n of Array.from(mine.keys())) settle(n, null);   // 誤りで止まったとき: 待っている側は自分で取り直す
+    }
+    for(const n of waitOn){
+      const gz = await inflight.get(n);
+      if(gz){ if(keep) bytes.set(n, await gunzip(gz)); tick(); continue; }
+      // 取りに行った側が誤りで止まった → 自分で頼む（1回だけ）
+      const again = await fetchBytes([n], { keep:keep });
+      if(again.missing.length){ if(missing.indexOf(n) < 0) missing.push(n); continue; }
+      if(keep) bytes.set(n, again.bytes.get(n));
+      tick();
+    }
+    return { bytes, missing };
+  }
+  const inflight = new Map();   // 名前 → 取りに行っている返事（縮めた束・無ければ null）
+
   /** この端末の控えを全部消す（ログアウトのとき） */
   function clear(){
     mem.clear(); memSize = 0; cached.clear(); idx = null; idxAt = 0;
+    gzMem.clear(); gzSize = 0;
+    try{ sessionStorage.removeItem(IDX_KEY); }catch(e){ /* 無ければよい */ }
     return db().then(function(d){
       if(d) try{ d.close(); }catch(e){ /* 閉じられなくても消しに行く */ }
       dbp = null; cachedReady = null;
@@ -263,10 +382,11 @@
   }
 
   window.PosReader = {
-    index, has, size, isCached, fetchMany, clear, stats,
+    index, has, size, isCached, fetchMany, fetchBytes, mirror, hasMirror, clear, stats,
     info: function(){ return Object.assign({}, info); },
     ver: function(n){ return (idx && idx.b[n]) ? idx.b[n][0] : ""; },
     meta: function(){ return idx ? { generated_at:idx.generated_at, source_generated_at:idx.source_generated_at } : null; },
-    names: function(re){ return idx ? Object.keys(idx.b).filter(function(n){ return re.test(n); }) : []; }
+    names: function(re){ return idx ? Object.keys(idx.b).filter(function(n){ return re.test(n); }) : []; },
+    mirrorPaths: function(re){ return (idx && idx.m) ? Object.keys(idx.m).filter(function(p){ return re.test(p); }) : []; }
   };
 })();
