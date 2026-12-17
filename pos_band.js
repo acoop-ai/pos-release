@@ -32,18 +32,65 @@
   window.PosOrder = { rank: rank, storeCmp: storeCmp, areaCmp: areaCmp };
 
   // ── 探す欄（正: _共通\探す欄\search_norm.js の写し search-norm.js・読みの表 search-words.js）──
-  var keyCache = new Map(), lastQ = null, lastT = null;
+  var PART = '\u0001';   // 行の字を、項目（商品コード・商品名・店名…）ごとに区切る印。項目ごとに鍵を作る＝店×商品の数だけ鍵を作らない
+  var keyCache = new Map(), lastQ = null, lastT = null, lastAll = 0, partMemo = new Map(), textMemo = new Map();
   function hit(text, q) {
-    q = String(q == null ? '' : q).trim();
-    if (!q) return true;
-    var SN = window.SearchNorm;
-    if (!SN) return String(text).toLowerCase().indexOf(q.toLowerCase()) >= 0;
-    if (q !== lastQ) { lastQ = q; lastT = SN.terms(q); }
-    var k = keyCache.get(text);
-    if (!k) { k = SN.key(String(text)); if (keyCache.size > 20000) keyCache.clear(); keyCache.set(text, k); }
-    return SN.hit(k, lastT);
+    if (q !== lastQ) {
+      var qs = String(q == null ? '' : q).trim();
+      var SN0 = window.SearchNorm;
+      lastQ = q; lastT = qs && SN0 ? SN0.terms(qs) : null; lastAll = lastT && lastT.length < 31 ? (1 << lastT.length) - 1 : -1;
+      partMemo = new Map(); textMemo = new Map();
+      if (qs && !SN0) lastT = qs.toLowerCase();
+    }
+    if (!lastT || !lastT.length) return true;
+    // 同じ字の行（同じ店×商品の、日・時間ちがい）は、1回だけ確かめる（打った字が変わるまで控える）
+    var r = textMemo.get(text);
+    if (r !== undefined) return r;
+    r = hit1(String(text));
+    if (textMemo.size < 800000) textMemo.set(text, r);
+    return r;
   }
-  window.PosFind = { hit: hit };
+  function hit1(text) {
+    var SN = window.SearchNorm;
+    if (typeof lastT === 'string') return text.split(PART).join(' ').toLowerCase().indexOf(lastT) >= 0;
+    if (text.indexOf(PART) < 0 || lastAll < 0) return SN.hit(keyOf(SN, text.split(PART).join(' ')), lastT);
+    // どの語も、どれかの項目に当たれば当たり（項目ごとの当たりも、打った字が変わるまで控える）
+    var ps = text.split(PART), m = 0;
+    for (var i = 0; i < ps.length; i++) {
+      var p = ps[i]; if (!p) continue;
+      var b = partMemo.get(p);
+      if (b === undefined) { var k = keyOf(SN, p); b = 0; for (var j = 0; j < lastT.length; j++) if (SN.hit(k, [lastT[j]])) b |= 1 << j; partMemo.set(p, b); }
+      m |= b; if (m === lastAll) return true;
+    }
+    return false;
+  }
+  // 探される字の鍵は1回だけ作って控える（商品コードと名前 約 20 万で 約 50MB まで）
+  function keyOf(SN, text) {
+    var k = keyCache.get(text);
+    if (!k) { k = SN.key(String(text)); if (keyCache.size > 300000) keyCache.clear(); keyCache.set(text, k); }
+    return k;
+  }
+  // 画面が空いている間に、探される字の鍵を前もって作る（打ったときに待たせない・読み込みの邪魔をしない）
+  var warmQ = [], warmOn = false;
+  function warm(texts) {
+    if (!texts || !texts.length) return;
+    warmQ = warmQ.concat(texts);
+    if (warmOn) return;
+    warmOn = true;
+    var idle = window.requestIdleCallback || function (f) { return setTimeout(function () { f({ timeRemaining: function () { return 8; } }); }, 50); };
+    var step = function (dl) {
+      var SN = window.SearchNorm;
+      if (!SN) { warmOn = false; warmQ = []; return; }
+      var t0 = Date.now();
+      while (warmQ.length && dl.timeRemaining() > 1 && Date.now() - t0 < 12) {
+        var t = warmQ.pop();
+        if (t && !keyCache.has(t)) keyOf(SN, t);
+      }
+      if (warmQ.length) idle(step); else warmOn = false;
+    };
+    idle(step);
+  }
+  window.PosFind = { hit: hit, warm: warm };
 
   // ── 単品ABC の「飛ぶ／絞る」（元の検索欄の隣。順位・ABC・構成比は元のまま＝行を隠すだけ）──
   var SMODE_KEY = 'pos_search_mode_v1';
@@ -92,7 +139,7 @@
   function buildBand() {
     var b = E('div', 'pb-band'); b.id = 'pbBand'; b.setAttribute('role', 'navigation'); b.setAttribute('aria-label', 'いつも出ている道');
     var top = E('a', 'pb-btn', '↑ TOP'); top.href = 'index.html'; top.id = 'pbTop';
-    var back = E('button', 'pb-btn', '← ひとつ前に戻る'); back.type = 'button'; back.id = 'pbBack';
+    var back = E('button', 'pb-btn'); back.type = 'button'; back.id = 'pbBack'; back.append('← ', E('span', 'pb-long', 'ひとつ前に'), '戻る');   // 375 では「← 戻る」
     back.addEventListener('click', function () {
       var same = false;
       try { same = !!document.referrer && new URL(document.referrer).origin === location.origin; } catch (e) { same = false; }
@@ -213,7 +260,14 @@
     if (window.PosShim) window.PosShim.ready();
     if (PAGE === 'manual.html') loadGuide();
     // 目次を先に手元へ（ログインの返事に入っていた物はここで控える＝次の画面で窓口を待たない）。ホームは数を読まないので、裏で
-    else if (HOME && window.PosReader) setTimeout(function () { window.PosReader.index(false).catch(function (e) { if (e && e.dev) devClosed(); /* ほかは数を読む画面で取り直す */ }); }, 0);
+    else if (HOME && window.PosReader) setTimeout(function () {
+      window.PosReader.index(false).then(function () {
+        // 店えらびが最初に読む小さな2つ（店の表・月の一覧）も手元の控えへ（次の画面で窓口を待たない）
+        var names = [];
+        ['store_master_latest.csv', 'manifest.json'].forEach(function (p) { var m = window.PosReader.mirror(p); if (m) names = names.concat(m.names); });
+        if (names.length) return window.PosReader.fetchBytes(names, { keep: false });
+      }).catch(function (e) { if (e && e.dev) devClosed(); /* ほかは数を読む画面で取り直す */ });
+    }, 0);
   }
 
   // ── 利用ガイドの本文（窓口の Guide.html・ログインした人だけ）。決まった札と属性だけを残して入れる ──

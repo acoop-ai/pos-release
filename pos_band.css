@@ -24,6 +24,7 @@ html { padding-top: var(--pb-h); scroll-padding-top: var(--pb-h); }
 .pb-ai { color: #9ca3af; font-size: 11px; white-space: nowrap; }
 .pb-foot { flex: 0 0 auto; margin: 0; padding: 2px 12px 3px; text-align: right; color: #6b7280; font-size: 11px; line-height: 15px; }
 @media (max-width: 900px) { .pb-ai, .pb-who { display: none; } .pb-title { display: none; } }
+@media (max-width: 480px) { .pb-band { gap: 4px; padding: 0 6px; } .pb-btn { padding: 0 7px; } .pb-long { display: none; } }
 
 /* ログインの幕（元の画面の上に重ねる・数は出さない） */
 .pb-gate { position: fixed; inset: 0; z-index: 10002; display: flex; align-items: center; justify-content: center; background: #eef1f7; }

@@ -4,17 +4,19 @@
 <head>
   <meta charset="utf-8" />
 <!-- 1217a: ここから足した物（8080 の元には無い） -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-hashes' 'sha256-9qHPo/woQ7Cx4n8oSDyG0J7DJD3rW7cGat5xIkhryTk=' 'sha256-VHU3hIYeYSoyRM8T2wnThMggzfsDdrIwJ0IplDRJbjY=' 'sha256-X/2QsTPiMonVhCS96lLu/CGXRLuvTE8ACE1CQRosbkw=' 'sha256-eIa4GKqtLWD+unb3ZIYe1NPVvfNNCZcYl3/gglCUJ8w=' 'sha256-iJZvbOYJmGXlZgMeyqXYu925xXYvxBS6NOqpJYZzsMs=' 'sha256-lfVR9XFQgYXdA0lVZ2o+L7SoMc4iNGYSC5Wg/SMmK4Y=' 'sha256-nPuDlxML0olNGQMuMmnTegKo6qxu67/BgiBc821JvDU=' 'sha256-pTLlu3s/jrPq8AQzSanpAUOewEs2xPe6Rdgzdj23hgU=' 'sha256-vS3//SE8mwGVgxwALftV2pQHQZfIhuqJDoGkT9BlL2E='; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-hashes' 'sha256-0we+Pb5zfBg7MtYfH0ORXfVIst/srP8Y7KIwWZdcrGE=' 'sha256-9qHPo/woQ7Cx4n8oSDyG0J7DJD3rW7cGat5xIkhryTk=' 'sha256-X/2QsTPiMonVhCS96lLu/CGXRLuvTE8ACE1CQRosbkw=' 'sha256-eIa4GKqtLWD+unb3ZIYe1NPVvfNNCZcYl3/gglCUJ8w=' 'sha256-iJZvbOYJmGXlZgMeyqXYu925xXYvxBS6NOqpJYZzsMs=' 'sha256-lfVR9XFQgYXdA0lVZ2o+L7SoMc4iNGYSC5Wg/SMmK4Y=' 'sha256-nPuDlxML0olNGQMuMmnTegKo6qxu67/BgiBc821JvDU=' 'sha256-pTLlu3s/jrPq8AQzSanpAUOewEs2xPe6Rdgzdj23hgU=' 'sha256-vS3//SE8mwGVgxwALftV2pQHQZfIhuqJDoGkT9BlL2E='; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="stylesheet" href="mitsubachi.css?v=0.4.1">
-<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-17a">
-<script src="config.js?v=pos-web-2026-12-17a"></script>
-<script src="boot.js?v=pos-web-2026-12-17a"></script>
-<script src="auth.js?v=pos-web-2026-12-17a"></script>
-<script src="pos_reader.js?v=pos-web-2026-12-17a"></script>
-<script src="pos_shim.js?v=pos-web-2026-12-17a"></script>
-<script src="store_order.js?v=pos-web-2026-12-17a"></script>
+<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-17b">
+<script src="config.js?v=pos-web-2026-12-17b"></script>
+<script src="boot.js?v=pos-web-2026-12-17b"></script>
+<script src="auth.js?v=pos-web-2026-12-17b"></script>
+<script src="pos_reader.js?v=pos-web-2026-12-17b"></script>
+<script src="pos_shim.js?v=pos-web-2026-12-17b"></script>
+<script src="store_order.js?v=pos-web-2026-12-17b"></script>
+<script src="search-norm.js?v=pos-web-2026-12-17b"></script>
+<script src="search-words.js?v=pos-web-2026-12-17b"></script>
 <script src="mitsubachi.js?v=0.4.1"></script>
-<script src="pos_band.js?v=pos-web-2026-12-17a"></script>
+<script src="pos_band.js?v=pos-web-2026-12-17b"></script>
 <!-- 1217a: ここまで -->
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>時間帯販売動向 UI v9.33 [2026-01-26 16:18 FINAL]</title>
@@ -2351,7 +2353,7 @@
         parts.push(itemInfo.name);
       }
 
-      if (typeof normQ === "function") return normQ(parts.join(" "));
+      return base.filter(Boolean).concat(parts.slice(1)).join("\u0001");   // 1217b: 項目ごとに区切って渡す（店×商品の数だけ鍵を作らない）。字のゆれは window.PosFind（共通の部品）が吸収する
       return parts.join(" ").toLowerCase();
     }
     function absNum(v) { return Math.abs(num(v)); }
@@ -2985,6 +2987,7 @@
 
       // NAME_SPLIT_DEPT_V1: 商品マスタ（部門）ができたら、商品名のお知らせを部門ごとに分け直す（お知らせの一覧を先に読めていた場合）
       try { if (_NS.rows && _NS.rows.length) { _NS.depts = null; renderNameSplitNotice(); } } catch (_) {}
+      try { if (window.PosFind && window.PosFind.warm) window.PosFind.warm(Array.from(ITEM_MAP.values(), v => v && v.name).filter(Boolean)); } catch (_) {}   // 1217b
 
       // 2026-05-18 第15-B P1: 店舗マスタ読込後、店舗別モードのバナーに店舗名を後追い注入
       //   （初期注入時点では STORE_MAP が空なので「店舗 7XX」表示。マスタ読込後に「7XX 〇〇店」へ更新）
@@ -3633,7 +3636,7 @@
         if (!q && !passHierarchy(r)) return false;
 
         if (q) {
-          const matchesText = rowText(r).includes(q);
+          const matchesText = window.PosFind.hit(rowText(r), state.query);
           const matchesPos = validIds && validIds.has(String(r.item_code));
           if (!matchesText && !matchesPos) return false;
         }
@@ -3656,7 +3659,7 @@
         if (!q && !passSelection(r)) return false;
 
         if (q) {
-          const matchesText = rowText(r).includes(q);
+          const matchesText = window.PosFind.hit(rowText(r), state.query);
           const matchesPos = validIds && validIds.has(String(r.item_code));
           if (!matchesText && !matchesPos) return false;
         }
@@ -3681,7 +3684,7 @@
       return base.filter(r => {
         if (!passHierarchy(r)) return false; // Add hierarchy filter
         const q = normQ(state.query);
-        if (q && !rowText(r).includes(q)) return false;
+        if (q && !window.PosFind.hit(rowText(r), state.query)) return false;
         return true;
       });
     }
@@ -3729,7 +3732,7 @@
       return periodBase.filter(r => {
         // cust系も同じくエリア/店舗フィルタに従う（store_code で判定）
         if (!passHierarchy(r)) return false; // Add hierarchy filter
-        if (q && !rowText(r).includes(q)) return false;
+        if (q && !window.PosFind.hit(rowText(r), state.query)) return false;
         return true;
       });
     }
@@ -6388,7 +6391,7 @@
         const depts = new Set();
         const matchedCodes = new Set();
         for (const [code, info] of ITEM_MAP) {
-          if (info && info.name && info.dept && normQ(info.name).includes(q)) {
+          if (info && info.name && info.dept && window.PosFind.hit(info.name, state.query)) {
             depts.add(String(info.dept)); matchedCodes.add(code);
           }
         }
@@ -6415,13 +6418,15 @@
         const _heatTxt = document.getElementById("heatLoadText");
         if (_heatTxt) _heatTxt.textContent = `検索データを取得中… 0/${urls.length}`;
         if (_heatOv) _heatOv.style.display = "flex";
+        let _pbTag = "";
+        try { if (window.PosShim && window.PosShim.searchFiles) _pbTag = await window.PosShim.searchFiles(urls, matchedCodes); } catch (_) { _pbTag = ""; }   // 1217b: 写しの受け口（行は元の決め方と同じ）
         const buf = [];
         const BATCH = 8;
         let done = 0;
         for (let i = 0; i < urls.length; i += BATCH) {
           if (state._searchItemFetching !== q) return;  // 別クエリへ切替 → 中断
           const chunk = urls.slice(i, i + BATCH);
-          const texts = await Promise.all(chunk.map(u => fetchText(u).catch(() => "")));
+          const texts = await Promise.all(chunk.map(u => fetchText(u + _pbTag).catch(() => "")));   // 1217b: 印付き
           for (const t of texts) {
             if (t) {
               // ヒット商品コードの行だけ保持（部門CSVには非ヒット商品も含むため＝メモリ抑制）
@@ -7041,7 +7046,7 @@
 
 
 
-    <script src="idle_detector.js?v=pos-web-2026-12-17a" defer></script>
+    <script src="idle_detector.js?v=pos-web-2026-12-17b" defer></script>
 </body>
 
 </html>

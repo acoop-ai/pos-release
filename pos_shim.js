@@ -24,7 +24,7 @@
   if (ABC) { try { window.Worker = undefined; } catch (e) { /* 消せなくても、CSP が blob の Worker を止めるので同じ道に落ちる */ } }
 
   var readyRes, ready = new Promise(function (r) { readyRes = r; });
-  var stats = { req: 0, served: 0, notFound: 0, bytes: 0, prefetchNames: 0, prefetchMs: 0, log: [] };
+  var stats = { req: 0, served: 0, notFound: 0, bytes: 0, prefetchNames: 0, prefetchMs: 0, searchCut: 0, log: [] };
 
   function band() { return window.PosBand || null; }
   function exportPath(u) {
@@ -37,7 +37,8 @@
     var p;
     try { p = decodeURIComponent(x.pathname.slice(i + EXP.length)); } catch (e) { return { bad: true }; }
     if (!PATH.test(p) || p.indexOf('..') >= 0) return { bad: true };
-    return { path: p };
+    var sm = /^#pbs(\d{1,9})$/.exec(x.hash || '');
+    return { path: p, sid: sm ? +sm[1] : 0 };
   }
   function resp(body, status, path) {
     var type = /\.json$/.test(path || '') ? 'application/json; charset=utf-8' : 'text/csv; charset=utf-8';
@@ -100,7 +101,7 @@
         return once('it:' + mi[1] + '|' + mi[2], function () {
           return readJson('manifest.json').then(function (mf) {
             var key = mi[1] + '|' + mi[2], paths = [];
-            (mf && Array.isArray(mf.months) ? mf.months.slice(-13) : []).forEach(function (e) {
+            (mf && Array.isArray(mf.months) ? mf.months.slice(STORE ? -13 : -3) : []).forEach(function (e) {   // 全体は直近 3 か月だけを読む（元の ITEM_LRU_KEEP_MONTHS）
               var it = e && e.files && e.files.items;
               if (it && typeof it[key] === 'string') paths.push(it[key]);
             });
@@ -182,7 +183,7 @@
 
   // ── 1本を返す ──
   var idxRenewed = false;
-  function load(path, method) {
+  function load(path, method, sid) {
     return ready.then(function () { return window.PosReader.index(false); }).then(function () {
       if (!window.PosReader.hasMirror()) { var e = new Error('数がまだ届いていません。'); e.pos = true; e.nodata = true; throw e; }
       return plan(path);
@@ -192,22 +193,25 @@
       if (method === 'HEAD') return resp(null, 200, path);
       return window.PosReader.fetchBytes(m.names).then(function (r) {
         // 控えた目次（30 分まで）が、朝の入れ替えの前の物だった → 目次を取り直して、もう一度（この画面で1回だけ）
-        if (r.missing.length && !idxRenewed) { idxRenewed = true; return window.PosReader.index(true).then(function () { return load(path, method); }); }
+        if (r.missing.length && !idxRenewed) { idxRenewed = true; return window.PosReader.index(true).then(function () { return load(path, method, sid); }); }
         if (r.missing.length) { stats.notFound++; return resp('not found', 404, path); }
         var parts = m.names.map(function (n) { return r.bytes.get(n); }), size = 0;
         parts.forEach(function (p) { size += p.byteLength; });
         stats.served++; stats.bytes += size;
+        if (sid && sid === SEARCH.id && SEARCH.codes) {
+          return new Blob(parts).text().then(function (t) { var k = keepRows(t, SEARCH.codes); if (k !== null) stats.searchCut++; return resp(k !== null ? k : t, 200, path); });
+        }
         return resp(new Blob(parts), 200, path);
       });
     });
   }
-  function handle(path, method) {
+  function handle(path, method, sid) {
     stats.req++;
     return new Promise(function (resolve, reject) {
       var t0 = performance.now();
       function attempt() {
         var b = band(), w = b ? b.busy() : null;
-        load(path, method).then(function (res) {
+        load(path, method, sid).then(function (res) {
           if (w) w.end();
           if (stats.log.length < 400) stats.log.push([path, method, res.status, Math.round(performance.now() - t0)]);
           resolve(res);
@@ -233,8 +237,42 @@
       if (!x) return nativeFetch(input, init);
       if (x.query) return Promise.resolve(new Response('{"ok":false,"error":"この画面では使えません"}', { status: 404, statusText: 'Not Found', headers: { 'Content-Type': 'application/json; charset=utf-8' } }));
       if (x.bad) return Promise.resolve(resp('not found', 404, ''));
-      return handle(x.path, method === 'HEAD' ? 'HEAD' : 'GET');
+      return handle(x.path, method === 'HEAD' ? 'HEAD' : 'GET', x.sid);
     };
   }
-  window.PosShim = { ready: function () { readyRes(); }, stats: stats, store: STORE, page: PAGE };
+  // ── 時間帯動向の探す欄: 当たった商品の行だけを返す（全店で探すと、数百本のファイルを全部読み分けていたのを軽くする）──
+  //   元は、当たった商品の部門のファイルを全部読み、行に分けてから「当たった商品の行」だけを残す。
+  //   その「残す」を、行に分ける前に、ここで同じ決め方（商品コードの欄を前後の空白を外して比べる）で先にする。残る行は元と同じ。
+  //   効くのは、元の探す処理が付けた印（#pbs<番号>）のある読み込みだけ（ほかの所が同じファイルを読むときは、元のまま全部返す）。
+  //   引用符のあるファイル・商品コードの欄が無いファイル・欄の数が足りない行・空の欄・指数の形の欄は、そのまま残す（元の決め方に任せる）
+  var SEARCH = { id: 0, codes: null };
+  function keepRows(text, codes) {
+    if (text.indexOf('"') >= 0) return null;
+    var nl = text.indexOf('\n'); if (nl < 0) return null;
+    var head = text.slice(0, nl).replace(/^\ufeff/, '').replace(/\r$/, '').split(',');
+    var ci = head.indexOf('item_code'); if (ci < 0) return null;
+    var out = [text.slice(0, nl)], i = nl + 1, n = text.length;
+    while (i < n) {
+      var j = text.indexOf('\n', i); if (j < 0) j = n;
+      var st = i, k = 0;
+      while (k < ci) { var c = text.indexOf(',', st); if (c < 0 || c > j) { st = -1; break; } st = c + 1; k++; }
+      if (st < 0) out.push(text.slice(i, j));
+      else {
+        var e = text.indexOf(',', st); if (e < 0 || e > j) e = j;
+        var f = text.slice(st, e).trim();
+        if (f === '' || codes.has(f) || /[eE]/.test(f)) out.push(text.slice(i, j));
+      }
+      i = j + 1;
+    }
+    return out.join('\n') + (text.charAt(n - 1) === '\n' ? '\n' : '');
+  }
+  // 元の探す処理から、これから読むファイルと当たった商品コードを受ける。窓口へまとめて頼み（1回 40 本・3 つ並べて）、読み込みに付ける印を返す
+  function searchFiles(urls, codes) {
+    var paths = [];
+    (urls || []).forEach(function (u) { var x = exportPath(u); if (x && x.path) paths.push(x.path); });
+    SEARCH = { id: SEARCH.id + 1, codes: new Set(Array.from(codes || [], function (c) { return String(c); })) };
+    var tag = '#pbs' + SEARCH.id;
+    return (paths.length ? prefetch(paths) : Promise.resolve()).then(function () { return tag; }, function () { return tag; });
+  }
+  window.PosShim = { ready: function () { readyRes(); }, stats: stats, store: STORE, page: PAGE, searchFiles: searchFiles, keepRows: keepRows };
 })();
