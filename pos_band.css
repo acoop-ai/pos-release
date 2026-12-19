@@ -68,8 +68,43 @@ html[data-pb-page="index"] body, html[data-pb-page="store_picker"] body, html[da
 html[data-pb-page="item_abc"] .side { top: calc(var(--pb-h) + .6rem) !important; }
 @media (min-width: 1101px) { html[data-pb-page="item_abc"] #rankCard { top: calc(var(--pb-h) + .6rem) !important; } }
 @media (max-width: 1100px) { html[data-pb-page="item_abc"] #rankCard .rank-head { top: var(--pb-h) !important; } }
-html[data-pb-page="timeband"] header { top: var(--pb-h) !important; }
 html[data-pb-page="timeband"] #storeBanner { top: var(--pb-h) !important; }
+
+/* 1218a: 上に留まる物は、帯の下端から積んで留まる・地は透けない・ページを横にはみ出さない（はみ出すと、スマホで帯と見出しが見えている所からずれる） */
+/* 単品分析: 縦に積む幅では左の操作欄を留めない（一覧の上に残り、一覧の見出しの行と表の見出しが前に出て混ざっていた）。留まるのは一覧の見出しの行だけ（元の ABC_STICKY_V1 の決まり） */
+@media (max-width: 1100px) { html[data-pb-page="item_abc"] .side { position: static !important; } }
+/* 一覧の表が広いときは、ページでなく表の枠の中で横に送る */
+html[data-pb-page="item_abc"] .layout > * { min-width: 0; }
+/* 表の中で留まる見出しと左の列は、表の枠の中だけで重なりを決める（枠の外の留まる物・帯より前に出ない） */
+html[data-pb-page="item_abc"] .tbl-wrap { isolation: isolate; }
+/* 表の線は、初めから1本ずつ描く（線を重ねる形のままだと、左の列を留めて横に送ったとき、後ろの列の線のかけらが左の列の上に出る）。太さと色は元のまま */
+html[data-pb-page="item_abc"] #tbl { border-collapse: separate; border-spacing: 0; }
+html[data-pb-page="item_abc"] #tbl th, html[data-pb-page="item_abc"] #tbl td { border-top-width: 0; border-left-width: 0; }
+html[data-pb-page="item_abc"] #tbl tr > :first-child { border-left-width: 1px; }
+html[data-pb-page="item_abc"] #tbl thead tr:first-child > * { border-top-width: 1px; }
+html[data-pb-page="item_abc"] #tbl tr.total-row td { border-top-width: 1px; }   /* 上の行の下の線 1px と合わせて、元の 2px */
+html[data-pb-page="item_abc"] #tbl tr.cls-head td { border-top-width: 2px; }    /* 同じく、元の 3px */
+html[data-pb-page="item_abc"] #tbl tr.search-cur > td:first-child { border-left-width: 3px; }
+/* 左の列: 表が枠より広いときだけ（pos_band.js が列の幅を測って印を付ける）。順位・区分・名前が枠の 6 割までなら3列、広ければ名前の列だけ */
+@media screen {
+  html[data-pb-page="item_abc"] body:not(.print-prep) #tbl.pb-lc3 tr > :nth-child(-n+3):not([colspan]),
+  html[data-pb-page="item_abc"] body:not(.print-prep) #tbl.pb-lc1 tr > :nth-child(3):not([colspan]) { position: sticky; z-index: 2; }
+  html[data-pb-page="item_abc"] body:not(.print-prep) #tbl.pb-lc3 tr > :nth-child(1):not([colspan]) { left: 0; }
+  html[data-pb-page="item_abc"] body:not(.print-prep) #tbl.pb-lc3 tr > :nth-child(2):not([colspan]) { left: var(--pb-c1, 0px); }
+  html[data-pb-page="item_abc"] body:not(.print-prep) #tbl.pb-lc3 tr > :nth-child(3) { left: var(--pb-c2, 0px); }
+  html[data-pb-page="item_abc"] body:not(.print-prep) #tbl.pb-lc1 tr > :nth-child(3) { left: 0; }
+  html[data-pb-page="item_abc"] body:not(.print-prep) #tbl.pb-lc3 thead tr > th:nth-child(-n+3):not([colspan]),
+  html[data-pb-page="item_abc"] body:not(.print-prep) #tbl.pb-lc1 thead tr > th:nth-child(3):not([colspan]) { z-index: 3; }   /* 角（見出しの行×左の列）は、縦に送った本文の左の列より前 */
+  /* 留まる列の地は不透明に（行の色・合計の行の色は元のまま勝つ＝強さ 0） */
+  :where(html[data-pb-page="item_abc"] #tbl.pb-lc3 tbody td:nth-child(-n+3), html[data-pb-page="item_abc"] #tbl.pb-lc1 tbody td:nth-child(3)) { background-color: #fff; }
+}
+/* 時間帯動向: 見出しは店の帯（店舗別・高さは pos_band.js が測る）の下に積んで留まる・地を透かさない */
+html[data-pb-page="timeband"] header { top: calc(var(--pb-h) + var(--pb-sb, 0px)) !important; background: #fff !important; }
+html[data-pb-page="timeband"] body.store-mode { padding-top: var(--pb-sb, 52px) !important; }
+@media (max-width: 767px) { html[data-pb-page="timeband"] header .title { flex-wrap: wrap; } }
+/* 店えらび: 生成AIの1行は中身の下へ（横に並んで、幅 375 でページがはみ出していた） */
+html[data-pb-page="store_picker"] body { flex-wrap: wrap; align-content: flex-start; }
+html[data-pb-page="store_picker"] .pb-foot { flex: 0 0 100%; }
 html[data-pb-page="timeband"] #closeupHeaderToggle { display: none !important; }
 html[data-pb-page="manual"] aside.toc { top: calc(var(--pb-h) + 1.4rem) !important; max-height: calc(100vh - 2.8rem - var(--pb-h)) !important; }
 @media print { .pb-band, .pb-gate, .pb-layer, .pb-wait { display: none !important; } html { padding-top: 0; } }

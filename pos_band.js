@@ -671,9 +671,45 @@
 
   window.PosBand = { busy: busy, progress: progress, fail: fail, nodata: nodata, dev: devClosed, gate: function (t) { gate(t, true, null); } };
 
+  // ── 上に留まる物を積む（1218a）: 帯の下から積んで留まる。測るのは幅・高さだけ（読み込みの途中には測らない＝ResizeObserver の合図で）──
+  //   時間帯動向（店舗別）: 元の画面が足す店の帯（fixed）の高さを、本文の上の空きと見出し（header）の留まる位置にする（--pb-sb・CSS）
+  function stackStore() {
+    var sb = $('storeBanner');
+    if (!sb || typeof ResizeObserver !== 'function') return;
+    var h0 = -1;
+    new ResizeObserver(function () {
+      var h = Math.ceil(sb.getBoundingClientRect().height);
+      if (h !== h0) { h0 = h; document.documentElement.style.setProperty('--pb-sb', h + 'px'); }
+    }).observe(sb);
+  }
+  //   単品分析の一覧（#tbl）: 表が枠より広いときだけ、左の列を枠の中で留める（順位・区分・名前が枠の 6 割までなら3列・広ければ名前の列だけ・それも広ければ付けない）
+  function stickCols() {
+    var t = $('tbl'), w = t && t.parentElement;
+    if (!w || typeof ResizeObserver !== 'function') return;
+    var last = '';
+    var run = function () {
+      var row = t.tHead && t.tHead.rows[0], mode = '', c1 = 0, c2 = 0;
+      if (row && row.cells.length > 3 && w.clientWidth > 0 && t.getBoundingClientRect().width > w.clientWidth + 1) {
+        var wd = function (i) { return row.cells[i].getBoundingClientRect().width; };   // 幅は留まっていても変わらない（位置は留まると変わるので測らない）
+        var lim = w.clientWidth * 0.6;
+        c1 = wd(0); c2 = c1 + wd(1);
+        if (c2 + wd(2) <= lim) mode = 'pb-lc3'; else if (wd(2) <= lim) mode = 'pb-lc1';
+      }
+      var key = mode + '|' + c1.toFixed(2) + '|' + c2.toFixed(2);
+      if (key === last) return;
+      last = key;
+      t.classList.toggle('pb-lc3', mode === 'pb-lc3'); t.classList.toggle('pb-lc1', mode === 'pb-lc1');
+      t.style.setProperty('--pb-c1', c1.toFixed(2) + 'px'); t.style.setProperty('--pb-c2', c2.toFixed(2) + 'px');
+    };
+    var ro = new ResizeObserver(run); ro.observe(t); ro.observe(w);
+    if (t.tHead && typeof MutationObserver === 'function') new MutationObserver(run).observe(t.tHead, { childList: true });   // 描き直して列の幅だけ変わったとき
+  }
+
   function start() {
     buildBand();
     bindSearchMode();
+    if (PAGE === 'item_abc_ui.html') stickCols();
+    if (TB) setTimeout(stackStore, 0);   // 店の帯は、元の画面が DOMContentLoaded で足す（この start の後）
     watchMarks();
     waitSync();   // 帯を作る前に始まった読み込み（店えらびは開いてすぐ読む）の待ちも出す
     if (window.PosAuth) window.PosAuth.start(onReady, authUI); else gate('ログインの部品がありません。', true, null);
