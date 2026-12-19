@@ -3,19 +3,19 @@
 <head>
 <meta charset="UTF-8">
 <!-- 1217a: ここから足した物（8080 の元には無い） -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-3VcZ4He0i0AOVLtYpV2lwwn8OS1GgMYAERsF5wg0jv0=' 'sha256-pNJFCW8KqbqsHs5XSZy2XW+OAv7Pm5tTS+9/I2lOYDI='; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-3VcZ4He0i0AOVLtYpV2lwwn8OS1GgMYAERsF5wg0jv0=' 'sha256-UseGqgKtFYEeYnAJFVwq0LTjcYEWU6i9aLs5/FrlRow='; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="stylesheet" href="mitsubachi.css?v=0.4.1">
-<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-17d">
-<script src="config.js?v=pos-web-2026-12-17d"></script>
-<script src="boot.js?v=pos-web-2026-12-17d"></script>
-<script src="auth.js?v=pos-web-2026-12-17d"></script>
-<script src="pos_reader.js?v=pos-web-2026-12-17d"></script>
-<script src="pos_shim.js?v=pos-web-2026-12-17d"></script>
-<script src="store_order.js?v=pos-web-2026-12-17d"></script>
-<script src="search-norm.js?v=pos-web-2026-12-17d"></script>
-<script src="search-words.js?v=pos-web-2026-12-17d"></script>
+<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-18a">
+<script src="config.js?v=pos-web-2026-12-18a"></script>
+<script src="boot.js?v=pos-web-2026-12-18a"></script>
+<script src="auth.js?v=pos-web-2026-12-18a"></script>
+<script src="pos_reader.js?v=pos-web-2026-12-18a"></script>
+<script src="pos_shim.js?v=pos-web-2026-12-18a"></script>
+<script src="store_order.js?v=pos-web-2026-12-18a"></script>
+<script src="search-norm.js?v=pos-web-2026-12-18a"></script>
+<script src="search-words.js?v=pos-web-2026-12-18a"></script>
 <script src="mitsubachi.js?v=0.4.1"></script>
-<script src="pos_band.js?v=pos-web-2026-12-17d"></script>
+<script src="pos_band.js?v=pos-web-2026-12-18a"></script>
 <!-- 1217a: ここまで -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>単品分析モード（単品ABC・ロス率分析） — POS分析システム</title>
@@ -3318,6 +3318,10 @@ function syncMainHeight(){
   const topGap=(wide?10:0)+(parseFloat(getComputedStyle(document.documentElement).paddingTop)||0);   // 1217a: 上の帯                                                   // #rankCard の top（.6rem）
   const chrome=headH+legendH+bannerH+parseFloat(cs.paddingTop)+parseFloat(cs.paddingBottom)+topGap+22;
   let maxH=Math.max(240, Math.round(window.innerHeight-chrome));
+  if(!wide){   // 1218a: いちばん下まで送っても、表の枠の上の端（表の見出し）が一覧の見出しの行のすぐ下に残る高さ
+    const below=Math.max(0, Math.round(document.documentElement.scrollHeight-(tw.getBoundingClientRect().bottom+window.scrollY)));
+    maxH=Math.max(240, Math.round(window.innerHeight-topGap-headH-below-6));
+  }
   if(wide){
     // 9/22 画面で確認: 一番下まで流すと、一覧の下の余白（ページの下端まで）の分だけカードが押し上げられ、
     //   題・検索窓が画面の上にはみ出した。カードの実際の高さ（表の枠以外）と下の余白を測って、その分だけ表の枠を短くする。
@@ -3610,6 +3614,6 @@ document.getElementById("abcGroupBy").addEventListener("change",(e)=>{
 
 init().catch(e=>setStatus("初期化エラー: "+e.message));
 </script>
-<script src="idle_detector.js?v=pos-web-2026-12-17d" defer></script>
+<script src="idle_detector.js?v=pos-web-2026-12-18a" defer></script>
 </body>
 </html>
