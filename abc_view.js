@@ -5,7 +5,7 @@
 //   守り: 外から来た字（店・分類の名前）は textContent で入れる。innerHTML に入れるのは、ここで作った字と数だけ
 (function () {
   'use strict';
-  /* global state, HIER, fmtQ, fmtJPY, fmtPct, valByAgg, rateClass, defThr, rangeLabel, levelLabel, scopeStores, weekdayOf, hierDepthOfLevel, renderResult, normCode, WD_ORDER, syncMainHeight */
+  /* global state, HIER, fmtQ, fmtJPY, fmtPct, valByAgg, rateClass, defThr, rangeLabel, levelLabel, scopeStores, weekdayOf, hierDepthOfLevel, renderResult, normCode, WD_ORDER, syncMainHeight, hierReadFilters, runAnalysis, parseCsv, _bust, showWdOverlay, hideWdOverlay, _wdCurKey:writable */
   var KEY = 'pos_abc_metric_v1', ORDER = ['qty', 'sales', 'cust', 'unit'];
   var NAMES = { qty: '点数', sales: '売上高', cust: '来客数', unit: '客単価' };
   var WHY = {
@@ -160,8 +160,24 @@
   function refresh(r) {
     var w = waits; waits = [];
     if (state.result !== r) return;
-    if (M === 'cust' || M === 'unit') repaint(r); else paintBanner(r);
-    w.forEach(function (fn) { fn(); });
+    if (M === 'cust' || M === 'unit') repaint(r);   // 開いているグラフも、ここで描き直される（after）
+    else { paintBanner(r); w.forEach(function (fn) { fn(); }); }
+  }
+  // ── 開いているグラフ（曜日のカード）: 数・集計・ABC の付け方・条件を替えても閉じない。同じ行のまま描き直す（1225a）──
+  /** 押した所が、替えるための場所（4つの数・見方の行・左の欄）なら、「外を押した」にしない。押した釦は描き直しで外れるので、押した時の道筋で見る */
+  function keep(e) {
+    return (e.composedPath ? e.composedPath() : []).some(function (n) { return n.id === 'totalBanner' || n.id === 'avView' || !!(n.classList && n.classList.contains('side')); });
+  }
+  function redrawCard(r) {
+    var el = $('wdOverlay'), k = _wdCurKey, g = null, i;
+    if (k === null || !el || el.style.display !== 'block') return;
+    var nm = (el.querySelector('.wt') || {}).textContent;
+    if (k === r.total.key) g = r.total;
+    else if (String(k).indexOf('__grp__') === 0) (r.grouped || []).forEach(function (x) { if (x.agg.key === k) g = x.agg; });
+    else for (i = 0; i < r.rows.length && !g; i++) if (r.rows[i].key === k && String(r.rows[i].name || '') === nm) g = r.rows[i];
+    if (!g) { hideWdOverlay(); return; }   // 新しい一覧に、その行が無い
+    var L = el.style.left, T = el.style.top;
+    _wdCurKey = null; showWdOverlay(g, 0, 0); el.style.left = L; el.style.top = T;
   }
   /** 曜日のカードから: 来客数を出せないわけ（出せれば空）。まだ読んでいなければ読み始めて、届いたら cb を呼ぶ */
   function need(g, cb) {
@@ -169,6 +185,57 @@
     if (!x.why) return '';
     if (x.why === 'load') { waits.push(cb); ensure(r, nodeOf(g, r).kind); }
     return WHY[x.why];
+  }
+
+  // ── 商品のファイル（時間ごとの行）を、1日1行にまとめて読む・同じ部門の間は読み直さない（1225a）──
+  //   元の数え方（runItemLevel）は時間を使わない。同じ日・店・商品・名前・分類の行を先に足しておくと、行が 1/4 ほどになり、数は同じ
+  //   足し方は元の数え方に合わせる: 点数・来客数＝そのまま／売上・値引き・値引き点数・値引き客＝絶対値。形が違う行・ファイルは、元の読み方のまま渡す
+  var ROWS = new Map(), ROWS_MAX = 300000, NUMS = 'sales_qty,sales_amt,discount_amount,cust_cnt,discount_qty,discount_cust';
+  function byDay(text) {
+    var nl = text.indexOf('\n'); if (nl < 0) return null;
+    var hs = text.slice(0, nl).replace(/\r$/, ''), head = hs.split(','), n = head.length - 8;   // 日・時・（店〜分類の n 列）・数の6列
+    if (n < 1 || head[0] !== 'date_key' || head[1] !== 'hour' || head.slice(-6).join(',') !== NUMS || hs.indexOf('"') >= 0) return null;
+    var ids = head.slice(2, 2 + n), out = [], day = '', map = null, i = nl + 1, len = text.length, p = [0, 0, 0, 0, 0, 0];
+    while (i < len) {
+      var e = text.indexOf('\n', i); if (e < 0) e = len;
+      var a = i, z = e; i = e + 1;
+      if (z > a && text.charCodeAt(z - 1) === 13) z--;
+      if (z <= a) continue;
+      var c0 = text.indexOf(',', a), c1 = text.indexOf(',', c0 + 1), q = z, k;
+      for (k = 5; k >= 0 && q > c1; k--) { q = text.lastIndexOf(',', q - 1); p[k] = q; }
+      if (c0 < 0 || c1 < 0 || k >= 0 || q <= c1) return null;   // 欄の数が足りない行がある
+      if (day === '' || !text.startsWith(day, a) || c0 - a !== day.length) { day = (' ' + text.slice(a, c0)).slice(1); map = new Map(); }
+      var id = text.slice(c1 + 1, q), x = map.get(id);
+      if (!x) {
+        id = (' ' + id).slice(1);   // 大きな元の字を抱えたままにしない
+        var v = id.split(',');
+        if (v.length !== n || id.indexOf('"') >= 0) return null;   // 名前に , や " のある行がある
+        x = { date_key: day };
+        for (k = 0; k < n; k++) x[ids[k]] = v[k];
+        x.sales_qty = 0; x.sales_amt = 0; x.discount_amount = 0; x.cust_cnt = 0; x.discount_qty = 0; x.discount_cust = 0;
+        map.set(id, x); out.push(x);
+      }
+      x.sales_qty += parseFloat(text.slice(p[0] + 1, p[1])) || 0;
+      x.sales_amt += Math.abs(parseFloat(text.slice(p[1] + 1, p[2])) || 0);
+      x.discount_amount += Math.abs(parseFloat(text.slice(p[2] + 1, p[3])) || 0);
+      if (p[4] === p[3] + 1) x.cust_cnt = ''; else if (x.cust_cnt !== '') x.cust_cnt += +text.slice(p[3] + 1, p[4]) || 0;   // 来客数の無い行が1つでもあれば「無い」のまま
+      x.discount_qty += Math.abs(parseFloat(text.slice(p[4] + 1, p[5])) || 0);
+      x.discount_cust += Math.abs(+text.slice(p[5] + 1, z) || 0);
+    }
+    return out;
+  }
+  async function itemRows(url) {
+    var a = ROWS.get(url), sum = 0;
+    if (!a) {
+      var r = await fetch(_bust(url), { cache: 'no-cache' });
+      if (!r.ok) throw new Error('fetch ' + url + ': ' + r.status);
+      var t = await r.text();
+      a = byDay(t) || parseCsv(t);
+    }
+    ROWS.delete(url); ROWS.set(url, a);   // 使った順に並べ、古い物から捨てる（行の数の合計で決める）
+    ROWS.forEach(function (b) { sum += b.length; });
+    while (sum > ROWS_MAX && ROWS.size) { var k = ROWS.keys().next().value; sum -= ROWS.get(k).length; ROWS.delete(k); }
+    return a;
   }
 
   // ── 表の字 ──
@@ -258,7 +325,10 @@
     }, 0);
   }
   function after(r) {
-    if (r !== curR) { curR = r; var ln = $('legacyNote'); if (ln && $('avNotes') && ln.style.display !== 'none' && ln.textContent) $('avNotes').open = true; toResult(); }
+    if (r !== curR) {   // お知らせを開く・結果の頭まで送るのは、「実行」を押したときだけ（部門を替えるたびに動かさない）
+      curR = r; var ln = $('legacyNote');
+      if (!auto.on) { if (ln && $('avNotes') && ln.style.display !== 'none' && ln.textContent) $('avNotes').open = true; toResult(); }
+    }
     drawn.r = r; drawn.agg = state.agg;
     paintCls(r); paintWhy(r);
     var kinds = {}, want = function (g) { if (!g || g.pbw) return; var n = nodeOf(g, r); if (n.kind) kinds[n.kind] = 1; };
@@ -268,6 +338,7 @@
       if (r.level !== 'item') r.rows.slice(0, 1).forEach(want);
     }
     Object.keys(kinds).forEach(function (k) { ensure(r, k); });
+    redrawCard(r);
   }
   /** 数だけを替える: 行はそのままで、曜日の7列と右の1列の字だけを書き替える（1000行の表を作り直すと 1 秒を超える）。表がまだ無ければ元の作り方で */
   function repaint(r) {
@@ -297,6 +368,43 @@
     if (focus) { var b = document.querySelector('#totalBanner [data-m="' + m + '"]'); if (b) b.focus({ preventScroll: true }); }
   }
 
+  // ── 一度「実行」した後は、部門・分類・見るレベルを替えるだけで一覧も替わる（1225a）──
+  //   範囲と期間は読む量が増えるので、替えても走らせない（「実行」を目立たせて待つ）。元の画面の saveFilters（どの欄を替えても通る所）から changed が呼ばれる
+  var auto = { t: 0, at: 0, key: 0, on: false, was: null };
+  var FAR = '範囲・期間を替えました。「分析を実行」を押すと更新します';
+  function val(id) { return ($(id) || {}).value || ''; }
+  function cond() {
+    var f = hierReadFilters(), lv = val('level');
+    return { scope: val('scope'), from: val('dateFrom'), to: val('dateTo'), level: lv, flt: f, pick: JSON.stringify([lv, f]) };
+  }
+  function later(ms) { clearTimeout(auto.t); auto.t = setTimeout(tick, ms); }
+  // 矢印キーで部門を送っている間は、止まるまで待つ（通り過ぎる部門まで読まない）
+  function changed() { if (!lastRun) return; auto.at = performance.now(); later(auto.at - auto.key < 200 ? 400 : 50); }
+  function needRun(on) {
+    var b = $('runBtn'), s = $('status'); if (!b || !s) return;
+    b.classList.toggle('av-need', on);
+    if (on && s.textContent !== FAR) { auto.was = s.textContent; s.textContent = FAR; }
+    else if (!on && s.textContent === FAR) s.textContent = auto.was || '';
+  }
+  function listOpen() { return Array.prototype.some.call(document.querySelectorAll('.msel-pop'), function (p) { return p.offsetParent !== null; }); }
+  function tick() {
+    var c = cond(), far = c.scope !== lastRun.scope || c.from !== lastRun.from || c.to !== lastRun.to;
+    if (state._running) return;   // 走っている間の変更は、終わったとき（ran）にもう一度見る
+    needRun(far);
+    if (far || c.pick === lastRun.pick) return;
+    if (listOpen() && performance.now() - auto.at < 600) { later(100); return; }   // 一覧を開いて Ctrl＋クリックで選んでいる間は、手が止まってから
+    if (c.level === 'item' && !c.flt.dept) { $('status').textContent = '「商品」は、部門を選ぶと出ます'; return; }
+    auto.on = true;
+    runAnalysis();
+  }
+  /** 実行が終わった（自動でも「実行」でも） */
+  function ran() {
+    auto.on = false;
+    var es = $('emptyState');
+    if (es && es.style.display !== 'none' && _wdCurKey !== null) hideWdOverlay();   // 出す一覧が無い
+    changed();
+  }
+
   // ── お知らせ（元の6つの箱）を1行にまとめる。件数と種類はいつも見える・押すと中身 ──
   var KINDS = { legacyNote: '古い形のデータ', dataGapNote: 'データの欠け', wasteExclNote: '廃棄を外した日', wasteOverrideNote: '廃棄の補正', nameSplitNote: '商品名の違い', blankNameNote: '商品名なし' };
   function paintNotes() {
@@ -314,6 +422,7 @@
       row('期間', 'カレンダーをドラッグ、または始まりの日を押して Shift＋クリック') +
       row('中分類から下', 'Ctrl＋クリックで足す・外す') +
       row('見るレベル', '一覧に並べる単位。「商品」は部門を選ぶと出せます') +
+      row('更新', '一度実行した後は、部門・分類・見るレベルを替えると、一覧もすぐ替わります。範囲・期間を替えたときは「実行」') +
       row('覚える物', '範囲と分類は、この PC に残ります') + '</table>';
     var n = function (id, d) { var v = parseFloat(($(id) || {}).value); return isFinite(v) ? v : d; };
     var sw = function (c, t) { return '<span class="av-lg"><i class="sw ' + c + '"></i>' + t + '</span>'; };
@@ -331,6 +440,7 @@
     // 上の帯: データの更新日時・利用ガイド（本文の題と戻るは、帯と重なるので画面に出さない）
     var sp = document.querySelector('#pbBand .pb-sp'), slot = $('avBand');
     if (sp && slot) while (slot.lastElementChild) sp.after(slot.lastElementChild);
+    document.addEventListener('keydown', function () { auto.key = performance.now(); }, true);
     var tb = $('totalBanner');
     if (tb) tb.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-m]'); if (b) set(b.dataset.m, true); });
     document.addEventListener('click', function (e) {
@@ -356,7 +466,9 @@
   }
 
   window.AbcView = {
-    run: function (from, to, kFrom, kTo) { lastRun = { from: from, to: to, kFrom: kFrom, kTo: kTo }; },
+    run: function (from, to, kFrom, kTo) { lastRun = cond(); lastRun.kFrom = kFrom; lastRun.kTo = kTo; needRun(false); },
+    cond: function () { return lastRun || cond(); },   // 実行したときの条件（読んでいる間に替えても、結果の見出しに混ざらない）
+    changed: changed, ran: ran, keep: keep, itemRows: itemRows, byDay: byDay,
     title: title, banner: banner, cell: cell, after: after, set: set,
     sum: function (g) { return total(g, sumKey()); },
     sumLabel: function () { return NAMES[sumKey()]; },

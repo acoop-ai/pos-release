@@ -3,23 +3,23 @@
 <head>
 <meta charset="UTF-8">
 <!-- 1217a: ここから足した物（8080 の元には無い） -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-3VcZ4He0i0AOVLtYpV2lwwn8OS1GgMYAERsF5wg0jv0=' 'sha256-VysLJaIU8owKRMQfI7/MYQZTRp0Amw95XutAKCed3sw='; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
-<link rel="stylesheet" href="mitsubachi.css?v=0.4.1">
-<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-24a">
-<link rel="stylesheet" href="popwin.css?v=pos-web-2026-12-24a">
-<link rel="stylesheet" href="abc_view.css?v=pos-web-2026-12-24a">
-<script src="config.js?v=pos-web-2026-12-24a"></script>
-<script src="boot.js?v=pos-web-2026-12-24a"></script>
-<script src="auth.js?v=pos-web-2026-12-24a"></script>
-<script src="pos_reader.js?v=pos-web-2026-12-24a"></script>
-<script src="pos_shim.js?v=pos-web-2026-12-24a"></script>
-<script src="store_order.js?v=pos-web-2026-12-24a"></script>
-<script src="search-norm.js?v=pos-web-2026-12-24a"></script>
-<script src="search-words.js?v=pos-web-2026-12-24a"></script>
-<script src="mitsubachi.js?v=0.4.1"></script>
-<script src="pos_band.js?v=pos-web-2026-12-24a"></script>
-<script src="popwin.js?v=pos-web-2026-12-24a"></script>
-<script src="abc_view.js?v=pos-web-2026-12-24a"></script>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-3VcZ4He0i0AOVLtYpV2lwwn8OS1GgMYAERsF5wg0jv0=' 'sha256-FSv0jgFPN24BhxwZYZ+Rte+8ChtQDO13WNrajTVDFJ0='; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="mitsubachi.css?v=0.5.1">
+<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-25a">
+<link rel="stylesheet" href="popwin.css?v=pos-web-2026-12-25a">
+<link rel="stylesheet" href="abc_view.css?v=pos-web-2026-12-25a">
+<script src="config.js?v=pos-web-2026-12-25a"></script>
+<script src="boot.js?v=pos-web-2026-12-25a"></script>
+<script src="auth.js?v=pos-web-2026-12-25a"></script>
+<script src="pos_reader.js?v=pos-web-2026-12-25a"></script>
+<script src="pos_shim.js?v=pos-web-2026-12-25a"></script>
+<script src="store_order.js?v=pos-web-2026-12-25a"></script>
+<script src="search-norm.js?v=pos-web-2026-12-25a"></script>
+<script src="search-words.js?v=pos-web-2026-12-25a"></script>
+<script src="mitsubachi.js?v=0.5.1"></script>
+<script src="pos_band.js?v=pos-web-2026-12-25a"></script>
+<script src="popwin.js?v=pos-web-2026-12-25a"></script>
+<script src="abc_view.js?v=pos-web-2026-12-25a"></script>
 <!-- 1217a: ここまで -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>単品分析モード（単品ABC・ロス率分析） — POS分析システム</title>
@@ -1804,9 +1804,7 @@ function renderEmptyState(){
   const _wo=document.getElementById("wasteOverrideNote"); if(_wo){ _wo.style.display="none"; _wo.textContent=""; }
   dgHideNote();   // DATA_GAP_NOTICE_V1
   wxHideNote();   // WASTE_NO_POS_V1
-  const scope=document.getElementById("scope").value;
-  const from=document.getElementById("dateFrom").value||"—", to=document.getElementById("dateTo").value||"—";
-  const flt=hierReadFilters();
+  const {scope, from, to, flt}=window.AbcView.cond();   // 1225a
   const fl=filterLabel(flt);
   document.getElementById("rankCard").style.display="";
   document.getElementById("totalBanner").style.display="none";
@@ -1913,6 +1911,7 @@ const FILTER_SKEY = "itemabc_filters";
 function _v(id){ const e=document.getElementById(id); return e?e.value:""; }
 function saveFilters(){
   if(!state._ready) return;
+  window.AbcView.changed();   // 1225a
   try{
     const _p=hierVals();   // ABC_CLS_MULTI_V1: 中分類が複数のときは空（中分類は部門ごとの記憶が正）
     const o={ scope:_v("scope"), from:_v("dateFrom"), to:_v("dateTo"),
@@ -1979,7 +1978,7 @@ async function runAnalysis(){
     }
     await runLossLevel(level, flt, stores, kFrom, kTo);
   }catch(e){ setProg(-1); setStatus("エラー: "+e.message); console.error(e); }
-  finally{ state._running=false; if(runBtn){ runBtn.disabled=false; runBtn.style.opacity="1"; } }
+  finally{ state._running=false; if(runBtn){ runBtn.disabled=false; runBtn.style.opacity="1"; } window.AbcView.ran(); }   // 1225a
 }
 
 // 全店CSV(v_daily_loss_ui_latest)の売上は「直近30日」カットオフ済（パイプラインのOOM対策仕様）。
@@ -2090,7 +2089,7 @@ async function runLossLevel(level, flt, stores, kFrom, kTo){
   }
   const wdCount=[0,0,0,0,0,0,0];
   for(const dk of days) wdCount[weekdayOf(dk)]++;
-  finishResult(level, [...groups.values()], days.size, { scope:document.getElementById("scope").value, flt, excl, hasDiscQty:false, wdCount });
+  finishResult(level, [...groups.values()], days.size, { scope:window.AbcView.cond().scope, flt, excl, hasDiscQty:false, wdCount });
 }
 
 // ===== 商品：items CSV（店舗×部門・期間月）＋ waste_item。store集合に対応（エリア/全店合計も商品粒度で可） =====
@@ -2105,8 +2104,10 @@ async function runItemLevel(stores, flt, kFrom, kTo){
   }
   if(targets.length===0){ renderEmptyState(); return; }
   const rows=[]; let done=0; const q=targets.slice();
-  async function w(){ while(q.length){ const u=q.shift(); try{ rows.push(...await fetchCsv(u)); }catch(e){console.warn(e);} done++; setProg(done/(targets.length+1)*100); } }
+  async function w(){ while(q.length){ const u=q.shift(); try{ parts[targets.indexOf(u)]=await window.AbcView.itemRows(u); }catch(e){console.warn(e);} done++; setProg(done/(targets.length+1)*100); } }
+  const parts=[];   // 1225a
   await Promise.all([w(),w(),w(),w()]);
+  for(const p of parts) if(p) for(const x of p) rows.push(x);
   // WASTE_ITEM_ALL_V1（PO 10/15・Dev 13:10）: 廃棄は、部門〜クラスのレベル（runLossLevel）と同じ全店のファイル（state.wasteAll）から、選んだ店の行だけを取る。
   //   店ごとの廃棄ファイルは店舗別の配信（昼すぎ）まで前の日の版のままで、全店のファイル（朝の配信）と決まりが数時間ずれ、
   //   明細の届いていない日の廃棄が商品レベルにだけ残った。元を1つにして、どのレベルでも同じ廃棄を出す。
@@ -2219,7 +2220,7 @@ async function runItemLevel(stores, flt, kFrom, kTo){
   // nameFor() 内でのみ使う＝旧 L996 の「全件を master で上書き」は廃止（すり替わりの元）。
   for(const x of g.values()){ if(!x.name) x.name = masterName(x.key) || ("商品 "+x.key); }
   const wdCount=[0,0,0,0,0,0,0]; for(const dk of days) wdCount[weekdayOf(dk)]++;
-  finishResult("item", [...g.values()], days.size, { scope:document.getElementById("scope").value, flt, hasDiscQty:true, wdCount, legacyYm:[...legacyYm].sort(), blankItems:[...blankItems.values()] });
+  finishResult("item", [...g.values()], days.size, { scope:window.AbcView.cond().scope, flt, hasDiscQty:true, wdCount, legacyYm:[...legacyYm].sort(), blankItems:[...blankItems.values()] });
 }
 
 function finishResult(level, list, dayCount, ctx){
@@ -3321,7 +3322,7 @@ function exportExcel(){
   const fScope = safe(scopeLabel(r.ctx.scope));
   const fFlt = filterLabel(r.ctx.flt).replace(/\s*▸\s*/g,"-");  // 部門-カテゴリ-クラス
   const fFltPart = fFlt ? "_"+safe(fFlt) : "";
-  const fname = `単品ABC_${fScope}${fFltPart}_${(document.getElementById("dateFrom").value||"").replace(/-/g,"")}-${(document.getElementById("dateTo").value||"").replace(/-/g,"")}.xls`;
+  const fname = `単品ABC_${fScope}${fFltPart}_${(window.AbcView.cond().from||"").replace(/-/g,"")}-${(window.AbcView.cond().to||"").replace(/-/g,"")}.xls`;
   const blob = new Blob(["﻿"+doc], {type:"application/vnd.ms-excel;charset=utf-8"});
   const url = URL.createObjectURL(blob);
   const a=document.createElement("a"); a.href=url; a.download=fname; document.body.appendChild(a); a.click();
@@ -3385,7 +3386,7 @@ function showWdOverlay(g, mx, my){
   const qMax=Math.max(1, ...qty)*1.15;
   const W=870,H=393, padT=58,padB=66, ch=H-padT-padB;   // 現行の1.5倍
   // 表の列と一致させる：行ラベル列(TL)＋曜日7列(WC)＋平均列(TA)。左右は軸ゾーン＝余白として使う。
-  const TL=70, TA=94, WC=(W-TL-TA)/7;
+  const TL=124, TA=94, WC=(W-TL-TA)/7;
   const padL=TL, padR=TA, cw=W-padL-padR;   // プロット＝曜日7列ブロック
   let lo=Math.min(70,...idx), hi=Math.max(130,...idx); if(hi-lo<40){hi+=10;lo-=10;}
   const X=i=> padL + WC*(i+0.5);            // 各曜日＝その列の中心（表の曜日列と一致）
@@ -3523,7 +3524,8 @@ function bindWdOverlay(){
   document.addEventListener("click",(e)=>{
     const tbl=document.getElementById("tbl"), wo=document.getElementById("wdOverlay"), ap=document.getElementById("abcPop");
     const inside = (tbl&&tbl.contains(e.target)) || (wo&&wo.contains(e.target)) || (ap&&ap.contains(e.target));
-    if(!inside){ if(_wdCurKey!==null) hideWdOverlay(); if(_abcCurKey!==null) hideAbcPop(); }
+    if(!inside){ if(_wdCurKey!==null && !window.AbcView.keep(e)) hideWdOverlay();   // 1225a
+      if(_abcCurKey!==null) hideAbcPop(); }
   });
 }
 
