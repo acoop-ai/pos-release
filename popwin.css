@@ -1,0 +1,7 @@
+/* 小窓（共通の部品・版 1.0）。直すのは _共通\小窓 の正だけ。色は使う側の変数（--pw-line・--pw-fg・--pw-sub）で替える */
+.pw { position: fixed; z-index: 80; box-sizing: border-box; width: max-content; max-width: min(460px, calc(100vw - 16px)); max-height: min(70vh, calc(100vh - 16px)); overflow: auto; overscroll-behavior: contain; background: #fff; color: var(--pw-fg, #1f2937); border: 2px solid var(--pw-line, #2563eb); border-radius: 12px; box-shadow: 0 12px 34px rgba(15, 23, 42, .28); padding: 12px 16px; font-size: 14px; line-height: 1.6; text-align: left; white-space: normal; }
+.pw:focus { outline: none; }
+.pw.warn { border-color: var(--pw-warn, #d97706); }
+.pw-x { position: sticky; float: right; top: 0; width: 32px; height: 32px; margin: -4px -8px 0 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #334155; font-size: 16px; line-height: 1; cursor: pointer; }
+.pw-x:hover { background: #f1f5f9; }
+@media print { .pw { display: none; } }

@@ -4,20 +4,26 @@
 <head>
     <meta charset="UTF-8">
 <!-- 1217a: ここから足した物（8080 の元には無い） -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-hashes' 'sha256-05f/WHX+kOv4FKBTr1CzuQdlvonBYS35I4i/Qt4ykOw=' 'sha256-a4wn0MEyBJHmib9p0XLfJm8iutP0C5QhkL7ip//2K1o=' 'sha256-mPi9SteLTBJpgYri2aimnyJWekVEBcmc9+4CIubLLYY=' 'sha256-slHVgGOsWrShjg7z84xM1pSkLX04H96Uoux+N90b22w=' 'sha256-ul6tmX0S9V5Q2vwf/YQxOk1x9UgvME95szhHFgLo0EM='; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-hashes' 'sha256-05f/WHX+kOv4FKBTr1CzuQdlvonBYS35I4i/Qt4ykOw=' 'sha256-a4wn0MEyBJHmib9p0XLfJm8iutP0C5QhkL7ip//2K1o=' 'sha256-mPi9SteLTBJpgYri2aimnyJWekVEBcmc9+4CIubLLYY=' 'sha256-slHVgGOsWrShjg7z84xM1pSkLX04H96Uoux+N90b22w=' 'sha256-ul6tmX0S9V5Q2vwf/YQxOk1x9UgvME95szhHFgLo0EM='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; manifest-src 'self'; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="stylesheet" href="mitsubachi.css?v=0.4.1">
-<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-22b">
-<script src="config.js?v=pos-web-2026-12-22b"></script>
-<script src="boot.js?v=pos-web-2026-12-22b"></script>
-<script src="auth.js?v=pos-web-2026-12-22b"></script>
-<script src="pos_reader.js?v=pos-web-2026-12-22b"></script>
-<script src="pos_shim.js?v=pos-web-2026-12-22b"></script>
-<script src="store_order.js?v=pos-web-2026-12-22b"></script>
+<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-24a">
+<script src="config.js?v=pos-web-2026-12-24a"></script>
+<script src="boot.js?v=pos-web-2026-12-24a"></script>
+<script src="auth.js?v=pos-web-2026-12-24a"></script>
+<script src="pos_reader.js?v=pos-web-2026-12-24a"></script>
+<script src="pos_shim.js?v=pos-web-2026-12-24a"></script>
+<script src="store_order.js?v=pos-web-2026-12-24a"></script>
 <script src="mitsubachi.js?v=0.4.1"></script>
-<script src="pos_band.js?v=pos-web-2026-12-22b"></script>
+<script src="pos_band.js?v=pos-web-2026-12-24a"></script>
 <!-- 1217a: ここまで -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>POS分析システム - ホーム</title>
+<!-- home-icon -->
+<link rel="icon" href="home/tab.svg?v=66ce7dc4" type="image/svg+xml">
+<link rel="apple-touch-icon" href="home/icon-180.png?v=66ce7dc4">
+<link rel="manifest" href="home/manifest.webmanifest?v=66ce7dc4">
+<meta name="apple-mobile-web-app-title" content="POS総合分析">
+<!-- /home-icon -->
     <style>
         * {
             margin: 0;
@@ -240,7 +246,7 @@
             <!-- ユーザーマニュアル -->
             <div class="card active" onclick="navigateTo('manual')" style="border-top: 4px solid #f97316;">
                 <div class="card-icon">📘</div>
-                <h2 class="card-title">ご利用ガイド</h2>
+                <h2 class="card-title">利用ガイド</h2>
                 <p class="card-description" id="pbGuideCard"></p>
                 <span class="card-status status-active">利用可能</span>
             </div>

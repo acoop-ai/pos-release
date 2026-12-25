@@ -4,19 +4,19 @@
 <head>
   <meta charset="utf-8" />
 <!-- 1217a: ここから足した物（8080 の元には無い） -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-hashes' 'sha256-0we+Pb5zfBg7MtYfH0ORXfVIst/srP8Y7KIwWZdcrGE=' 'sha256-9qHPo/woQ7Cx4n8oSDyG0J7DJD3rW7cGat5xIkhryTk=' 'sha256-X/2QsTPiMonVhCS96lLu/CGXRLuvTE8ACE1CQRosbkw=' 'sha256-eIa4GKqtLWD+unb3ZIYe1NPVvfNNCZcYl3/gglCUJ8w=' 'sha256-iJZvbOYJmGXlZgMeyqXYu925xXYvxBS6NOqpJYZzsMs=' 'sha256-lfVR9XFQgYXdA0lVZ2o+L7SoMc4iNGYSC5Wg/SMmK4Y=' 'sha256-nPuDlxML0olNGQMuMmnTegKo6qxu67/BgiBc821JvDU=' 'sha256-pTLlu3s/jrPq8AQzSanpAUOewEs2xPe6Rdgzdj23hgU=' 'sha256-vS3//SE8mwGVgxwALftV2pQHQZfIhuqJDoGkT9BlL2E='; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-hashes' 'sha256-9qHPo/woQ7Cx4n8oSDyG0J7DJD3rW7cGat5xIkhryTk=' 'sha256-Jde3sSsd+Lhb7AIaAfPqIEa2KODJjz8hDOW9afwcXJM=' 'sha256-X/2QsTPiMonVhCS96lLu/CGXRLuvTE8ACE1CQRosbkw=' 'sha256-eIa4GKqtLWD+unb3ZIYe1NPVvfNNCZcYl3/gglCUJ8w=' 'sha256-iJZvbOYJmGXlZgMeyqXYu925xXYvxBS6NOqpJYZzsMs=' 'sha256-lfVR9XFQgYXdA0lVZ2o+L7SoMc4iNGYSC5Wg/SMmK4Y=' 'sha256-nPuDlxML0olNGQMuMmnTegKo6qxu67/BgiBc821JvDU=' 'sha256-pTLlu3s/jrPq8AQzSanpAUOewEs2xPe6Rdgzdj23hgU=' 'sha256-vS3//SE8mwGVgxwALftV2pQHQZfIhuqJDoGkT9BlL2E='; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="stylesheet" href="mitsubachi.css?v=0.4.1">
-<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-22b">
-<script src="config.js?v=pos-web-2026-12-22b"></script>
-<script src="boot.js?v=pos-web-2026-12-22b"></script>
-<script src="auth.js?v=pos-web-2026-12-22b"></script>
-<script src="pos_reader.js?v=pos-web-2026-12-22b"></script>
-<script src="pos_shim.js?v=pos-web-2026-12-22b"></script>
-<script src="store_order.js?v=pos-web-2026-12-22b"></script>
-<script src="search-norm.js?v=pos-web-2026-12-22b"></script>
-<script src="search-words.js?v=pos-web-2026-12-22b"></script>
+<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-24a">
+<script src="config.js?v=pos-web-2026-12-24a"></script>
+<script src="boot.js?v=pos-web-2026-12-24a"></script>
+<script src="auth.js?v=pos-web-2026-12-24a"></script>
+<script src="pos_reader.js?v=pos-web-2026-12-24a"></script>
+<script src="pos_shim.js?v=pos-web-2026-12-24a"></script>
+<script src="store_order.js?v=pos-web-2026-12-24a"></script>
+<script src="search-norm.js?v=pos-web-2026-12-24a"></script>
+<script src="search-words.js?v=pos-web-2026-12-24a"></script>
 <script src="mitsubachi.js?v=0.4.1"></script>
-<script src="pos_band.js?v=pos-web-2026-12-22b"></script>
+<script src="pos_band.js?v=pos-web-2026-12-24a"></script>
 <!-- 1217a: ここまで -->
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>時間帯販売動向 UI v9.33 [2026-01-26 16:18 FINAL]</title>
@@ -1919,9 +1919,9 @@
         </button>
 
         <a href="manual.html#guide-timeband" target="_blank" rel="noopener" id="guideLink"
-          title="ご利用ガイドを別タブで開く"
+          title="利用ガイドを別タブで開く"
           style="display:inline-flex;align-items:center;gap:.3em;text-decoration:none;border:1px solid #fdba74;border-radius:8px;padding:9px 21px;font-weight:bold;background:#fff7ed;color:#c2410c;font-size:1.5rem;line-height:1;">
-          📘 ご利用ガイド
+          📘 利用ガイド
         </a>
       </div>
       <!-- Month badge strip (B) — populated by renderMonthBadges() -->
@@ -4051,7 +4051,9 @@
           // 2026-06-02: エリアは固定順(1G,2G,JAF,4G)。同一エリア内は従来の sortKey 順(ツリー順維持)。
           const rx = _areaRank(a.sortKey), ry = _areaRank(b.sortKey);
           if (rx !== 99 && ry !== 99 && rx !== ry) return rx - ry;
-          return a.sortKey.localeCompare(b.sortKey);
+          const sa = /^0_([^_]+)/.exec(a.sortKey), sb = /^0_([^_]+)/.exec(b.sortKey);   // 1224a: 店の並び
+          const sd = sa && sb && sa[1] !== sb[1] ? window.PosOrder.storeCmp({ code: sa[1] }, { code: sb[1] }) : 0;
+          return sd || a.sortKey.localeCompare(b.sortKey);
         });
 
         // Max Scale (Global for heatmap coloring consistency, but User might want relative?)
@@ -6734,7 +6736,7 @@
       // Store select
       const prevStore = storeEl.value;
       storeEl.innerHTML = "<option value=''>全店</option>";
-      const sortedStores = Array.from(STORE_MAP.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+      const sortedStores = Array.from(STORE_MAP.entries()).sort((a, b) => window.PosOrder.storeCmp({ code: a[0] }, { code: b[0] }));
       for (const [code, info] of sortedStores) {
         const o = document.createElement("option");
         o.value = code;

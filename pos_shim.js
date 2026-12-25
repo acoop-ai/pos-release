@@ -274,5 +274,28 @@
     var tag = '#pbs' + SEARCH.id;
     return (paths.length ? prefetch(paths) : Promise.resolve()).then(function () { return tag; }, function () { return tag; });
   }
-  window.PosShim = { ready: function () { readyRes(); }, stats: stats, store: STORE, page: PAGE, searchFiles: searchFiles, keepRows: keepRows };
+  // ── 黙って読む口（単品分析の来客数）: 待ちの幕も「もう一度」も出さない。目次に無い物は null・札切れはログインの幕・通信の誤りは呼び手へ返す ──
+  //   quietNames(元の場所, 店) → 束の名前（店を渡すと、月のファイルは「その店の行だけ」の物・無ければ全店の物）。店×月のクラスの来客数は、束の名前 tbk_s<店>_<年月> で
+  function quietNames(p, st) {
+    if (/^tbk_s\d{1,4}_\d{6}$/.test(p)) return window.PosReader.size(p) > 0 ? [p] : null;
+    if (!PATH.test(p) || p.indexOf('..') >= 0) return null;
+    var m = (st && MONTHLY.test(p) && window.PosReader.mirror(p + '#s' + st)) || window.PosReader.mirror(p);
+    return m ? m.names : null;
+  }
+  function quietAll(list) { var s = new Set(); list.forEach(function (x) { x.names.forEach(function (n) { s.add(n); }); }); return Array.from(s); }
+  function quietSize(list) { return quietAll(list).reduce(function (a, n) { return a + window.PosReader.size(n); }, 0); }
+  function quiet(names, opt) {
+    return ready.then(function () { return window.PosReader.fetchBytes(names, opt); }).catch(function (e) {
+      if (e && e.auth && band()) band().gate(e.message || 'ログインの期限が切れました。もう一度ログインしてください。');
+      throw e;
+    });
+  }
+  function quietFetch(list) { var n = quietAll(list); return n.length ? quiet(n, { keep: false }) : Promise.resolve(); }   // まとめて窓口に頼んで控える（字に直すのは quietText で1本ずつ）
+  function quietText(names) {
+    return quiet(names).then(function (r) {
+      if (r.missing.length) return null;
+      return new Blob(names.map(function (n) { return r.bytes.get(n); })).text();
+    });
+  }
+  window.PosShim = { ready: function () { readyRes(); }, stats: stats, store: STORE, page: PAGE, searchFiles: searchFiles, keepRows: keepRows, quietNames: quietNames, quietSize: quietSize, quietFetch: quietFetch, quietText: quietText };
 })();

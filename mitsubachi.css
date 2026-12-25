@@ -1,5 +1,5 @@
-/* >>> mitsubachi 0.4.1・正の印 685f1eace177・mitsubachi.css の写し（_共通\ミツバチ から make_copies.py が書く・手で直さない） <<< */
-/* ミツバチの共通部品の見た目 0.4.1（段0・2026-11-24／0.3.0＝待ちのハチが 8 の字に飛ぶ・0.3.1＝8 の字で奥へ行って手前へ戻る・2026-11-25／0.3.2＝置き場 .mb-place・2026-12-03／0.3.3＝見た目は 0.3.2 と同じ・版だけ js にそろえる・2026-12-06／0.4.0＝待ちの動き 4 つ .mb-act・2026-12-09／0.4.1＝見た目は 0.4.0 と同じ・版だけ js にそろえる・2026-12-09）— 正はこのファイル（Desktop\ClaudeCode\_共通\ミツバチ\mitsubachi.css）。写しは make_copies.py が作る・手で直さない。
+/* >>> mitsubachi 0.5.1・正の印 66034ad505a1・mitsubachi.css の写し（_共通\ミツバチ から make_copies.py が書く・手で直さない） <<< */
+/* ミツバチの共通部品の見た目 0.5.1（段0・2026-11-24／0.3.0＝待ちのハチが 8 の字に飛ぶ・0.3.1＝8 の字で奥へ行って手前へ戻る・2026-11-25／0.3.2＝置き場 .mb-place・2026-12-03／0.3.3＝見た目は 0.3.2 と同じ・版だけ js にそろえる・2026-12-06／0.4.0＝待ちの動き 4 つ .mb-act・2026-12-09／0.4.1＝見た目は 0.4.0 と同じ・版だけ js にそろえる・2026-12-09／0.5.0＝8 の字の左右反転・黄金の招き猫・宝船・猫 2 つ・2026-12-24）— 正はこのファイル（Desktop\ClaudeCode\_共通\ミツバチ\mitsubachi.css）。写しは make_copies.py が作る・手で直さない。
    色は画面（ホスト）の言葉を借りる: --mb-surface・--mb-ink・--mb-muted・--mb-line・--mb-btn-bg・--mb-btn-ink・--mb-btn-edge。無ければ下の既定（はちみつの黄）。
    蜂の絵の色（はちみつの黄・こげ茶の線）は全システムで同じ。字体は画面の物（外から読む字体は使わない）。 */
 .mb-wait, .mb-err, .mb-empty, .mb-done, .mb-pick {
@@ -76,16 +76,68 @@
 /* はちみつを運ぶ: つぼを抱えて左から右へ。蜜のしずくはつぼの下から落ちる（つぶれるのは下を軸に）。拾う小さいハチは同じ所から動かす */
 .mb-act-carry .mb-fly { left: 44px; top: 8px; transform-origin: 24px 24px; }
 .mb-act-carry .mb-drop { left: 63px; top: 50px; width: 10px; height: 12px; opacity: 0; transform-origin: 50% 100%; will-change: transform, opacity; }
+/* 8 の字の左右を返した形（0.5.0）: 舞台ごと返す（道筋・向き・影が全部そろって返る）。止めるときの絵は返さない */
+.mb-flip { transform: scaleX(-1); }
+.mb-still .mb-flip, .mb-noanim .mb-flip { transform: none; }
+/* めったに出ない動き（0.5.0）: 黄金の招き猫・七福神の宝船・猫のお昼寝・猫と蝶。立体の絵（canvas）。飛ぶ所はほかの動きと同じ 136×90 */
+.mb-pic { display: block; width: 100%; height: 100%; }
+.mb-act-neko .mb-fly { left: -11px; top: 0; width: 100px; height: 90px; transform-origin: 50% 96%; }
+.mb-act-neko .mb-nk { left: 0; top: 0; width: 100px; height: 90px; }
+.mb-slit { overflow: hidden; }
+.mb-slit .mb-strip { left: 0; top: 0; height: 100%; will-change: transform; }
+.mb-act-neko .mb-nkarm { left: 16px; top: 29px; width: 25px; height: 31px; }
+.mb-act-neko .mb-nkarm .mb-strip { width: 350px; }
+.mb-act-neko .mb-pile { left: 74px; top: 53px; width: 62px; height: 37px; }
+.mb-act-neko .mb-kb { left: 94px; top: 8px; width: 14px; height: 18px; opacity: 0; will-change: transform, opacity; }
+.mb-act-neko .mb-kb2 { left: 108px; top: 10px; }
+.mb-act .mb-sp { width: 12px; height: 12px; opacity: 0; will-change: transform, opacity; }
+.mb-act-neko .mb-sp1 { left: 70px; top: 2px; }
+.mb-act-neko .mb-sp2 { left: 0; top: 48px; }
+.mb-act-boat .mb-rays { left: 4px; top: -9px; width: 108px; height: 108px; will-change: transform; }
+.mb-act-boat .mb-fly { left: 0; top: 0; width: 136px; height: 90px; transform-origin: 50% 82%; }
+.mb-act-boat .mb-bt { left: 0; top: 0; width: 136px; height: 90px; }
+.mb-act-boat .mb-oar { transform-origin: 50% 74%; will-change: transform; }
+.mb-act-boat .mb-cl { left: 41px; width: 54px; height: 25px; opacity: 0; will-change: transform, opacity; }
+.mb-act-boat .mb-cl2 { top: 68px; }
+.mb-act-boat .mb-cl3 { top: 71px; }
+.mb-act-boat .mb-sp3 { left: 118px; top: 4px; }
+.mb-act .mb-ct { left: 0; top: 0; width: 100%; height: 100%; }
+.mb-act-catnap .mb-mat { left: 0; top: 54px; width: 136px; height: 40px; }
+.mb-act-catnap .mb-ct1 { left: -4px; top: 30px; width: 78px; height: 56px; transform-origin: 50% 90%; }
+.mb-act-catnap .mb-ct2 { left: 60px; top: 31px; width: 78px; height: 56px; transform-origin: 50% 90%; }
+.mb-act-catnap .mb-z { left: 60px; top: 24px; width: 10px; height: 10px; opacity: 0; will-change: transform, opacity; }
+.mb-act-catnap .mb-z2 { width: 12px; height: 12px; }
+.mb-room { position: absolute; left: 0; top: -8px; width: 136px; height: 104px; overflow: hidden; }
+.mb-act-catplay .mb-cp { left: -15px; top: 4px; width: 100px; height: 100px; transform-origin: 50% 92%; }
+.mb-act-catplay .mb-cpb { left: 51px; }
+.mb-cbody { left: 15px; top: 47px; width: 63px; height: 52px; }
+.mb-cpb .mb-cbody { left: 22px; }
+.mb-chead { left: 15px; top: 11px; width: 77px; height: 54px; transform-origin: 35px 44px; will-change: transform; }
+.mb-cpb .mb-chead { left: 8px; top: 2px; height: 63px; transform-origin: 42px 53px; }
+.mb-chead .mb-pic { position: absolute; left: 0; top: 0; }
+.mb-chead .mb-g1 { left: 200px; }
+.mb-chead .mb-g2 { left: 400px; }
+.mb-cpaw { left: 12px; top: 49px; width: 38px; height: 48px; }
+.mb-cpaw .mb-strip { width: 532px; }
+.mb-act-catplay .mb-bf { left: 0; top: 0; width: 22px; height: 20px; will-change: transform; }
+.mb-rest .mb-pic { position: absolute; left: 0; top: 0; object-fit: contain; }
+.mb-act-boat .mb-rest, .mb-act-catnap .mb-rest { left: 0; width: 64px; }
+/* めでたいひとこと（招き猫・宝船だけ）: 待ちの字の下の空いている行に出す。「時間がかかっています」が出たら、そちらを先に（ひとことは消す） */
+.mb-luck { font-weight: 800; word-break: keep-all; overflow-wrap: anywhere; font-size: 14px; color: var(--mb-luck, #b3261e); min-height: 1.55em; }
+.mb-lucky .mb-sub:empty { display: none; }
+.mb-slow .mb-luck { display: none; }
 .mb-rest { display: none; position: absolute; left: 4px; top: 6px; width: 56px; height: 56px; }
 .mb-rest svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .mb-wtxt { display: grid; gap: 2px; min-width: 12em; max-width: 30em; }
+@media (max-width: 480px) { .mb-wtxt { min-width: 0; } }   /* 0.5.1: スマホの幅では 絵 136px ＋ 12em がカードより広く、字が枠の右へ出ていた */
 .mb-cap { font-weight: 700; font-size: 15px; }
 .mb-wait .mb-sub { font-size: 13.5px; color: var(--mb-m); min-height: 1.55em; }
 .mb-slow .mb-sub { color: var(--mb-i); font-weight: 700; }
 /* 動きなし（端末の「動きを減らす」・setMotion(false)）: 止めた正面の1枚・影は出さない（飛ぶ所は 0.2.0 と同じ 64×74 に縮める） */
 .mb-still .mb-shadow, .mb-noanim .mb-shadow { display: none; }
 .mb-still .mb-loop, .mb-noanim .mb-loop, .mb-still .mb-act, .mb-noanim .mb-act { width: 64px; height: 74px; }
-.mb-still .mb-act .mb-fly, .mb-noanim .mb-act .mb-fly, .mb-still .mb-act .mb-prop, .mb-noanim .mb-act .mb-prop, .mb-still .mb-act .mb-nb, .mb-noanim .mb-act .mb-nb { display: none; }
+.mb-still .mb-act .mb-fly, .mb-noanim .mb-act .mb-fly, .mb-still .mb-act .mb-prop, .mb-noanim .mb-act .mb-prop, .mb-still .mb-act .mb-nb, .mb-noanim .mb-act .mb-nb, .mb-still .mb-act .mb-room, .mb-noanim .mb-act .mb-room { display: none; }
+.mb-still .mb-act .mb-restpic, .mb-noanim .mb-act .mb-restpic { display: block; left: 0; top: 0; width: 100%; height: 100%; }
 .mb-still .mb-loop .mb-fly, .mb-noanim .mb-loop .mb-fly { display: none; }
 .mb-still .mb-rest, .mb-noanim .mb-rest { display: block; }
 .mb-still .mb-f1, .mb-noanim .mb-f1 { opacity: 0; }

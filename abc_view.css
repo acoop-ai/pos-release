@@ -1,0 +1,136 @@
+/* POS総合分析 — 単品分析の見た目（写しで足した物・abc_view.js と組）。左＝選ぶ物だけ・右＝見出し→4つの数→表。元の画面の <style> より強くするため、どれも html[data-pb-page="item_abc"] から書く */
+html[data-pb-page="item_abc"] body { padding: .6rem .8rem 1rem; }
+html[data-pb-page="item_abc"] .layout { grid-template-columns: 322px minmax(0, 1fr); gap: .8rem; }
+html[data-pb-page="item_abc"] .side { top: calc(var(--pb-h) + .6rem) !important; gap: .6rem; z-index: 6; }   /* 開いた一覧・カレンダーが、右の表の上に出る */
+html[data-pb-page="item_abc"] .card { padding: .7rem .9rem; }
+@media (max-width: 1100px) { html[data-pb-page="item_abc"] .layout { grid-template-columns: minmax(0, 1fr); } }
+
+/* 題・戻る・利用ガイドは上の帯にある（画面では出さない・印刷では題だけ） */
+@media screen { html[data-pb-page="item_abc"] body:not(.print-prep) header.page { display: none; } }
+html[data-pb-page="item_abc"] #avBand { display: none; }
+.pb-band #dataFreshPill { color: #d1d5db; font-size: 13px; white-space: nowrap; border-radius: 6px; padding: 2px 6px; }
+.pb-band .home-link { display: inline-flex; align-items: center; margin: 0; padding: 0 10px; border-radius: 6px; border: 1px solid #4b5563; background: #374151; color: #f9fafb; font-size: inherit; }
+.pb-band .home-link:hover, .pb-band .home-link:focus-visible { background: #4b5563; }
+@media (max-width: 640px) {   /* 狭い画面では、古くなったときだけ、短く出す（帯の釦が画面の外へ出ない） */
+  .pb-band #dataFreshPill { display: none; } .pb-band #dataFreshPill[style*="background"] { display: inline; font-size: 0; }
+  .pb-band #dataFreshPill[style*="background"]::before { content: "⚠ 古い"; font-size: 12px; }
+}
+
+/* 左: 見出しと欄を1行に */
+html[data-pb-page="item_abc"] .av-cond .filter-stack { gap: .38rem; margin: 0; }
+html[data-pb-page="item_abc"] .av-cond .filter-stack + .filter-stack { margin-top: .5rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+html[data-pb-page="item_abc"] .av-cond .filter-stack > div { display: grid; grid-template-columns: 74px minmax(0, 1fr); align-items: center; position: relative; }
+html[data-pb-page="item_abc"] .av-cond .filter-stack label { margin: 0; font-size: .88rem; color: #374151; }
+html[data-pb-page="item_abc"] .av-cond select, html[data-pb-page="item_abc"] .av-cond .period-btn { padding: .4rem .45rem; font-size: .92rem; min-width: 0; }
+html[data-pb-page="item_abc"] .av-cond .msel { min-width: 0; }
+html[data-pb-page="item_abc"] .av-cond .msel-pop { right: auto; min-width: 100%; width: max-content; max-width: min(380px, calc(100vw - 110px)); }
+html[data-pb-page="item_abc"] .av-run { display: flex; gap: .45rem; align-items: center; margin-top: .65rem; }
+html[data-pb-page="item_abc"] .av-run #runBtn { flex: 1; padding: .55rem .6rem; font-size: 1rem; }
+html[data-pb-page="item_abc"] .av-run #resetBtn { padding: .5rem .6rem; font-size: .86rem; font-weight: 500; }
+html[data-pb-page="item_abc"] .status-bar { font-style: normal; font-size: .84rem; line-height: 1.45; margin-top: .4rem; }
+.av-q { flex: none; width: 30px; height: 30px; border: 1px solid #c7d2fe; border-radius: 50%; background: #fff; color: #1e3a8a; font: inherit; font-weight: 700; font-size: .92rem; line-height: 1; cursor: pointer; }
+.av-q:hover, .av-q.pw-on { background: #e0e7ff; }
+
+/* お知らせ: 1行（件数と種類）→ 押すと元の箱 */
+.av-notes { margin-top: .5rem; border: 1px solid #fcd34d; border-radius: 8px; background: #fffbeb; color: #78350f; font-size: .86rem; }
+.av-notes summary { cursor: pointer; padding: .4rem .6rem; line-height: 1.45; }
+.av-notes summary b { margin-right: .45rem; }
+.av-note { margin: 0 .5rem .5rem; padding: .45rem .55rem; border-radius: 6px; background: #fff; border: 1px solid #fde68a; color: #78350f; font-size: .84rem; line-height: 1.5; overflow-wrap: anywhere; }
+.av-note a, .av-note button { color: #92400e !important; }
+.av-note table { display: block; max-height: 240px; overflow: auto; }
+
+/* 色と A/B/C の境目（ふだんは閉じている） */
+html[data-pb-page="item_abc"] details.cfg summary { font-weight: 600; font-size: .88rem; padding: .45rem .7rem; }
+html[data-pb-page="item_abc"] .cfg-body { padding: .6rem .8rem; box-shadow: none; }
+html[data-pb-page="item_abc"] .cfg-row { gap: .3rem .7rem; margin: .1rem 0 .55rem; font-size: .86rem; }
+html[data-pb-page="item_abc"] .cfg-row > b { flex: 0 0 100%; }
+html[data-pb-page="item_abc"] .cfg-row input[type=number] { width: 52px; }
+.av-s { padding: .25rem .7rem !important; font-size: .84rem !important; }
+#adminBanner { background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412; border-radius: 8px; padding: .4rem .6rem; font-size: .84rem; font-weight: 600; }
+
+/* 右: 見出し */
+html[data-pb-page="item_abc"] .rank-head { margin-bottom: .45rem; flex-wrap: wrap; }
+html[data-pb-page="item_abc"] #rankTitle { flex: 1 1 260px; min-width: 0; font-size: 1.12rem; line-height: 1.35; }
+.av-sub { margin-left: .6rem; font-size: .86rem; font-weight: 500; color: #4b5563; }
+@media screen { body:not(.print-prep) .av-paper { display: none; } }
+@media print { .av-scr { display: none; } }
+.print-prep .av-scr { display: none; }
+.av-sub + .av-sub { margin-left: 0; }
+html[data-pb-page="item_abc"] .tbl-search { flex: 0 1 330px; box-shadow: none; }
+html[data-pb-page="item_abc"] .rank-btn { padding: .32rem .65rem; }
+html[data-pb-page="item_abc"] #avStart { display: none; }
+html[data-pb-page="item_abc"] .main:has(#rankCard[style*="none"]) #avStart { display: block; }
+#avStart p { padding: 2.2rem 1rem; text-align: center; color: #374151; background: #fff; border-radius: 14px; box-shadow: 0 4px 14px rgba(15, 23, 42, .08); }
+
+/* 4つの数（押すと曜日の列が替わる）とロス */
+html[data-pb-page="item_abc"] .total-banner { display: flex; flex-wrap: wrap; align-items: stretch; gap: .5rem 1rem; margin: 0 0 .5rem; padding: 0; background: none; box-shadow: none; color: #111827; border-radius: 0; }
+.av-metrics { display: inline-flex; flex: 0 1 auto; border: 1px solid #93c5fd; border-radius: 10px; overflow: hidden; background: #fff; }
+.av-metrics button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 104px; padding: .32rem .8rem .36rem; border: 0; background: #fff; color: #1e3a8a; font: inherit; cursor: pointer; text-align: left; }
+.av-metrics button + button { border-left: 1px solid #bfdbfe; }
+.av-metrics button:hover { background: #eff6ff; }
+.av-metrics button[aria-pressed="true"] { background: #1e3a8a; color: #fff; }
+.av-metrics button:focus-visible { outline: 3px solid #93c5fd; outline-offset: -3px; }
+html[data-pb-page="item_abc"] .total-banner .tb-lbl { font-size: .84rem; font-weight: 600; opacity: 1; margin: 0; }
+html[data-pb-page="item_abc"] .total-banner .tb-val { font-size: 1.22rem; font-weight: 800; white-space: nowrap; }
+.total-banner small { font-size: .72em; font-weight: 600; margin-left: .12em; }
+html[data-pb-page="item_abc"] .total-banner .tb-grid { flex: 1 1 auto; gap: 0; flex-wrap: nowrap; align-items: stretch; }
+html[data-pb-page="item_abc"] .total-banner .tb-tile { flex: 0 1 auto; min-width: 74px; padding: .32rem .7rem; background: none; border-radius: 8px; color: #2F3640; }
+html[data-pb-page="item_abc"] .total-banner .tb-tile.tb-big { flex: 0 1 auto; border: 1px solid #cbd5e1; background: #fff; }
+html[data-pb-page="item_abc"] .total-banner .tb-tile.tb-big.hlRed { background: #fee2e2; } html[data-pb-page="item_abc"] .total-banner .tb-tile.tb-big.hlYellow { background: #fef9c3; } html[data-pb-page="item_abc"] .total-banner .tb-tile.tb-big.hlBlue { background: #dbeafe; }
+html[data-pb-page="item_abc"] .total-banner .tb-tile.tb-big .tb-lbl, html[data-pb-page="item_abc"] .total-banner .tb-tile.tb-big .tb-val { color: #2F3640; }
+html[data-pb-page="item_abc"] .total-banner .tb-tile.tb-big .tb-val { font-size: 1.22rem; }
+/* ロスの色（正: _共通\ロスの色\loss_colors.json）: 値引き＝桃・廃棄＝濃い赤・計＝墨 */
+html[data-pb-page="item_abc"] .total-banner .av-disc { color: #D1609B; } html[data-pb-page="item_abc"] .total-banner .av-waste { color: #A3201B; }
+
+/* 見方の行（集計・ABC の付け方・一覧の外の分類・出せないわけ） */
+.av-view { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; margin-bottom: .45rem; font-size: .86rem; }
+html[data-pb-page="item_abc"] #rankCard:has(#emptyState:not([style*="none"])) .av-view { display: none; }
+html[data-pb-page="item_abc"] .av-view .seg button { padding: .3rem .75rem; font-size: .86rem; }
+.av-view select { padding: .26rem .4rem; border: 1px solid #cbd5e0; border-radius: 6px; font-size: .86rem; background: #fff; }
+.av-chip { border: 1px solid #cbd5e1; border-radius: 999px; background: #f8fafc; color: #334155; font: inherit; padding: .22rem .7rem; cursor: pointer; }
+.av-chip::after { content: " ▸"; color: #64748b; }
+.av-chip:hover, .av-chip.pw-on { background: #e2e8f0; }
+.av-why { color: #92400e; }
+.av-chip[hidden], .av-why[hidden], .abc-mode-hint[hidden], .av-notes[hidden] { display: none; }
+@media screen { html[data-pb-page="item_abc"] body:not(.print-prep) #clsRuleNote { display: none !important; } }   /* 中身は「一覧に出さない分類 ○件」を押すと出る */
+
+/* 表: 1行を低く（印刷の形〈body.print-prep〉には効かせない＝升に合わせて字を縮める元の仕組みを狂わせない） */
+html[data-pb-page="item_abc"] body:not(.print-prep) #tbl th { padding: .34rem .36rem; font-size: .88rem; white-space: nowrap; }
+html[data-pb-page="item_abc"] body:not(.print-prep) #tbl td { padding: .3rem .36rem; }
+html[data-pb-page="item_abc"] body:not(.print-prep) #tbl th.num, html[data-pb-page="item_abc"] body:not(.print-prep) #tbl th.rate { text-align: right; }
+html[data-pb-page="item_abc"] body:not(.print-prep) #tbl td.wd { font-size: .9rem; color: #1f2937; }
+html[data-pb-page="item_abc"] body:not(.print-prep) #tbl td.big { min-width: 150px; overflow-wrap: anywhere; }
+html[data-pb-page="item_abc"] body:not(.print-prep) #tbl tr.cls-head td.big { font-size: 1.06rem; }
+html[data-pb-page="item_abc"] body:not(.print-prep) #tbl .ch-sub { white-space: nowrap; }
+/* 表の「?」は画面のいちばん上にあるので、小窓を上の帯の高さだけ下げる（× が帯に隠れない） */
+.pw.av-top { margin-top: 34px; }
+html[data-pb-page="item_abc"] body:not(.print-prep) #tbl td.rate { white-space: nowrap; font-size: 1rem; }
+html[data-pb-page="item_abc"] body:not(.print-prep) #tbl td.rate .sub { font-size: .78rem; }
+html[data-pb-page="item_abc"] body:not(.print-prep) #tbl .nr-tag { padding: 0 .2rem; font-size: .72rem; }
+html[data-pb-page="item_abc"] .legend { gap: .2rem .8rem; margin-top: .4rem; font-size: .84rem; }
+.sw.b { background: var(--hl-blue); } .sw.w { background: #fff; } .sw.y { background: var(--hl-yellow); } .sw.r { background: var(--hl-red); } .sw.e { background: #fca5a5; }
+
+/* 「?」の小窓の中 */
+.av-help { border-collapse: collapse; font-size: .9rem; line-height: 1.55; }
+.av-help th, .av-help td { border: 0; background: none; padding: .22rem .3rem; vertical-align: top; text-align: left; position: static; color: #1f2937; }
+.av-help th { white-space: nowrap; padding-right: .9rem; color: #1e3a8a; font-size: inherit; }
+.av-lg { display: flex; align-items: center; gap: .4rem; }
+
+/* 狭い画面: 4つの数を2×2に */
+@media (max-width: 640px) {
+  .av-metrics { display: grid; grid-template-columns: 1fr 1fr; flex: 1 1 100%; }
+  .av-metrics button { min-width: 0; } .av-metrics button:nth-child(3) { border-left: 0; } .av-metrics button:nth-child(n+3) { border-top: 1px solid #bfdbfe; }
+  html[data-pb-page="item_abc"] .total-banner .tb-tile { min-width: 0; padding: .3rem .5rem; } html[data-pb-page="item_abc"] .total-banner .tb-grid { justify-content: space-between; }
+  .av-sub { margin-left: 0; } .av-sub:first-child::before { content: "\a"; white-space: pre; }
+  html[data-pb-page="item_abc"] .tbl-search { flex: 1 1 100%; max-width: none; }
+  /* 順位・区分・名前の3列が枠の6割に収まる幅（横に送っても3列とも残る） */
+  html[data-pb-page="item_abc"] body:not(.print-prep) #tbl tr > :nth-child(-n+2):not([colspan]) { padding-left: 2px; padding-right: 2px; text-align: center; }
+  html[data-pb-page="item_abc"] body:not(.print-prep) #tbl th:nth-child(-n+2) { font-size: .76rem; }
+  html[data-pb-page="item_abc"] body:not(.print-prep) #tbl td.big { min-width: 116px; }
+}
+
+/* 印刷: 切り替えの行と「?」は出さない（どの数かは見出しに書く） */
+.print-prep .av-view, .print-prep .av-q, .print-prep #avStart { display: none !important; }
+.print-prep #tbl td.big { min-width: 0 !important; }
+.print-prep #tbl .nr-tag { font-size: 1em; padding: 0; border: 0; }
+@media print { .av-view, .av-q, #avStart { display: none !important; } .av-metrics button { padding: .15rem .5rem; } }
