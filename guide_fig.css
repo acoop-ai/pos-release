@@ -1,0 +1,53 @@
+/* 利用ガイドの図（窓口の Guide.html の本文の中の gf-…）。色と形は単品分析の画面（abc_view.css）と同じ */
+.gf-n { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 1.6em; height: 1.6em; padding: 0 .3em; border-radius: 999px; background: #c2410c; color: #fff; font-size: .84rem; font-weight: 800; line-height: 1; }
+.gf-map { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 14px; padding: 14px; margin: .5rem 0 1rem; border: 1px solid #cbd5e1; border-radius: 12px; background: #eaf0fb; color: #1f2937; line-height: 1.45; }
+.gf-side, .gf-main { padding: 12px; border-radius: 10px; background: #fff; min-width: 0; }
+.gf-r { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: .92rem; }
+.gf-r > span { flex: none; width: 5.4em; }
+.gf-r > i { flex: 1; min-width: 0; padding: 3px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-style: normal; }
+.gf-in { padding-left: 2.1em; }
+.gf-r em { font-style: normal; padding: 5px 12px; border-radius: 8px; font-weight: 700; }
+.gf-go { background: #2563eb; color: #fff; }
+.gf-warn { background: #fffbeb; color: #7c2d12; border: 1px solid #fcd34d; }
+.gf-cfg { background: #eff6ff; color: #1d4ed8; }
+.gf-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; font-size: .92rem; }
+.gf-tools { margin-left: auto; color: #334155; }
+.gf-seg { display: inline-flex; border: 1px solid #93c5fd; border-radius: 10px; overflow: hidden; background: #fff; }
+.gf-seg em { font-style: normal; white-space: nowrap; padding: 5px 13px; color: #1e3a8a; font-weight: 700; }
+.gf-seg em + em { border-left: 1px solid #bfdbfe; }
+.gf-seg em.on { background: #1e3a8a; color: #fff; }
+.gf-loss { padding: 5px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-weight: 700; color: #2f3640; }
+.gf-loss small { font-weight: 500; }
+.gf-tog { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; }
+.gf-tog em { font-style: normal; padding: 3px 12px; }
+.gf-tog em.on { background: #2563eb; color: #fff; font-weight: 700; }
+.gf-map table.gf-tbl { margin: 0; font-size: .9rem; }
+.gf-tbl td { padding: 4px 8px; color: #1f2937; white-space: nowrap; text-align: right; }
+.gf-tbl td:nth-child(2) { text-align: center; } .gf-tbl td:nth-child(3) { text-align: left; }
+.gf-tbl .gf-h td { background: #eef4fd; color: #1d4ed8; font-weight: 700; }
+.gf-tbl .gf-b td { background: #dbeafe; }
+.gf-a, .gf-bb, .gf-c, .gf-d { display: inline-block; min-width: 1.7em; padding: 0 .3em; border-radius: 5px; text-align: center; font-weight: 800; }
+.gf-a { background: #dcfce7; color: #166534; } .gf-bb { background: #fef3c7; color: #92400e; } .gf-c { background: #fee2e2; color: #991b1b; } .gf-d { background: #e5e7eb; color: #374151; }
+.gf-swap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: .5rem 0 .8rem; padding: 14px; border: 1px solid #cbd5e1; border-radius: 12px; background: #eaf0fb; color: #1f2937; }
+.gf-arrow { font-size: 1.4rem; font-weight: 800; color: #1e3a8a; }
+.gf-days { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; background: #fff; }
+.gf-days i { padding: 3px 11px; font-style: normal; text-align: center; color: #1d4ed8; }
+.gf-days i + i { border-left: 1px solid #e2e8f0; }
+.gf-days b { display: block; color: #1f2937; font-weight: 700; }
+.gf-swap small { font-size: .92rem; }
+.gf-abc { display: flex; flex-wrap: wrap; gap: 10px; margin: .5rem 0; }
+.gf-abc > span { padding: 8px 14px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; color: #1f2937; font-weight: 700; }
+.gf-abc small { display: block; font-size: .9rem; font-weight: 500; color: #475569; }
+#pbGuideBody h2 .badge { white-space: nowrap; } #guide-abc td:first-child { min-width: calc(3.2em + 30px); }
+@media (min-width: 700px) { #guide-abc td:first-child, #guide-abc tbody th { white-space: nowrap; } }
+.gf-col { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: .4rem 0 .6rem; color: #1f2937; }
+.gf-col > span { display: inline-flex; align-items: center; gap: 6px; }
+.gf-col i { width: 26px; height: 18px; border: 1px solid #cbd5e1; border-radius: 4px; background: #fff; }
+.gf-col .gf-s1 { background: #dbeafe; } .gf-col .gf-s2 { background: #fef9c3; } .gf-col .gf-s3 { background: #fee2e2; } .gf-col .gf-s4 { background: #fca5a5; }
+@media (max-width: 1000px) {
+  .gf-map { grid-template-columns: 1fr; padding: 8px; }
+  .gf-main { overflow-x: auto; }
+  .gf-tools { margin-left: 0; }
+  .gf-seg em { padding: 4px 6px; font-size: .92rem; }
+  .gf-days { flex-wrap: wrap; } .gf-days i { padding: 3px 7px; }
+}

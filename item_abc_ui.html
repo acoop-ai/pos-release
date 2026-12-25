@@ -3,19 +3,23 @@
 <head>
 <meta charset="UTF-8">
 <!-- 1217a: ここから足した物（8080 の元には無い） -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-3VcZ4He0i0AOVLtYpV2lwwn8OS1GgMYAERsF5wg0jv0=' 'sha256-UseGqgKtFYEeYnAJFVwq0LTjcYEWU6i9aLs5/FrlRow='; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-3VcZ4He0i0AOVLtYpV2lwwn8OS1GgMYAERsF5wg0jv0=' 'sha256-VysLJaIU8owKRMQfI7/MYQZTRp0Amw95XutAKCed3sw='; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="stylesheet" href="mitsubachi.css?v=0.4.1">
-<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-22b">
-<script src="config.js?v=pos-web-2026-12-22b"></script>
-<script src="boot.js?v=pos-web-2026-12-22b"></script>
-<script src="auth.js?v=pos-web-2026-12-22b"></script>
-<script src="pos_reader.js?v=pos-web-2026-12-22b"></script>
-<script src="pos_shim.js?v=pos-web-2026-12-22b"></script>
-<script src="store_order.js?v=pos-web-2026-12-22b"></script>
-<script src="search-norm.js?v=pos-web-2026-12-22b"></script>
-<script src="search-words.js?v=pos-web-2026-12-22b"></script>
+<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-24a">
+<link rel="stylesheet" href="popwin.css?v=pos-web-2026-12-24a">
+<link rel="stylesheet" href="abc_view.css?v=pos-web-2026-12-24a">
+<script src="config.js?v=pos-web-2026-12-24a"></script>
+<script src="boot.js?v=pos-web-2026-12-24a"></script>
+<script src="auth.js?v=pos-web-2026-12-24a"></script>
+<script src="pos_reader.js?v=pos-web-2026-12-24a"></script>
+<script src="pos_shim.js?v=pos-web-2026-12-24a"></script>
+<script src="store_order.js?v=pos-web-2026-12-24a"></script>
+<script src="search-norm.js?v=pos-web-2026-12-24a"></script>
+<script src="search-words.js?v=pos-web-2026-12-24a"></script>
 <script src="mitsubachi.js?v=0.4.1"></script>
-<script src="pos_band.js?v=pos-web-2026-12-22b"></script>
+<script src="pos_band.js?v=pos-web-2026-12-24a"></script>
+<script src="popwin.js?v=pos-web-2026-12-24a"></script>
+<script src="abc_view.js?v=pos-web-2026-12-24a"></script>
 <!-- 1217a: ここまで -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>単品分析モード（単品ABC・ロス率分析） — POS分析システム</title>
@@ -305,11 +309,10 @@
 </head>
 <body>
 <div class="container">
+  <!-- 画面では出さない（題・戻る・利用ガイドは上の帯にある）。印刷のときだけ題を出す -->
   <header class="page">
-    <h1>📊 単品ABC・ロス率分析</h1>
-    <p class="subtitle">エリア / 店舗 × 部門 / カテゴリ / クラス / 商品 のロス率・値引率・廃棄率を可視化<span id="dataFreshPill" style="display:inline-block;margin-left:.6rem;padding:2px 10px;border-radius:999px;background:#edf2f7;color:#2d3748;font-size:.78rem;font-weight:600;vertical-align:middle;">データ更新：—</span></p>
-    <a href="index.html" class="home-link">← モード選択（ホーム）に戻る</a>
-    <a href="manual.html#guide-abc" target="_blank" rel="noopener" class="home-link" style="margin-left:.5rem;">📘 ご利用ガイド</a>
+    <h1>単品ABC・ロス率分析</h1>
+    <div id="avBand"><span id="dataFreshPill"></span><a href="manual.html#guide-abc" target="_blank" rel="noopener" class="home-link pb-btn">📘 利用ガイド</a></div>
   </header>
 
   <!-- 2026-10-29 NAME_SPLIT_TABLE_V1: 「商品名が店によって違う商品」の一覧を、左の狭い列ではなく画面の幅いっぱいに出す（PO 10/29）。
@@ -319,163 +322,129 @@
   <div class="layout">
   <aside class="side">
 
-  <section class="card">
-    <h2>🎛 抽出条件</h2>
-    <div class="fgroup">
-      <div class="fglabel">📍 範囲・期間</div>
-      <div class="filter-stack">
-        <div><label>集計範囲（エリア／店舗）</label><select id="scope"></select></div>
-        <div style="position:relative">
-          <label>期間（クリック→カレンダー）</label>
-          <button type="button" id="periodBtn" class="period-btn">— 〜 —</button>
-          <input type="hidden" id="dateFrom"><input type="hidden" id="dateTo">
-          <div id="calPop" class="cal-pop" style="display:none">
-            <div class="cal-head"><button type="button" id="calPrev">◀</button><span id="calTitle"></span><button type="button" id="calNext">▶</button></div>
-            <div id="calNote" class="cal-note" style="display:none"></div>
-            <div class="cal-grid" id="calGrid"></div>
-            <div class="cal-foot"><span id="calSel" style="color:var(--muted)"></span>
-              <span><button type="button" id="calClear" class="btn btn-ghost" style="padding:.25rem .6rem;font-size:.82rem">クリア</button>
-              <button type="button" id="calApply" class="btn btn-primary" style="padding:.25rem .7rem;font-size:.82rem">確定</button></span></div>
-            <div style="font-size:.72rem;color:var(--muted);margin-top:.3rem">ドラッグで範囲選択／Shift＋クリックで範囲拡張</div>
-          </div>
+  <section class="card av-cond">
+    <div class="filter-stack">
+      <div><label for="scope">範囲</label><select id="scope"></select></div>
+      <div class="av-period"><label for="periodBtn">期間</label>
+        <button type="button" id="periodBtn" class="period-btn">— 〜 —</button>
+        <input type="hidden" id="dateFrom"><input type="hidden" id="dateTo">
+        <div id="calPop" class="cal-pop" style="display:none">
+          <div class="cal-head"><button type="button" id="calPrev" aria-label="前の月">◀</button><span id="calTitle"></span><button type="button" id="calNext" aria-label="次の月">▶</button></div>
+          <div id="calNote" class="cal-note" style="display:none"></div>
+          <div class="cal-grid" id="calGrid"></div>
+          <div class="cal-foot"><span id="calSel" style="color:var(--muted)"></span>
+            <span><button type="button" id="calClear" class="btn btn-ghost" style="padding:.25rem .6rem;font-size:.82rem">クリア</button>
+            <button type="button" id="calApply" class="btn btn-primary" style="padding:.25rem .7rem;font-size:.82rem">確定</button></span></div>
         </div>
-        <div><label>集計</label><span class="seg" id="aggSeg">
-          <button data-agg="avg" class="on">1日平均</button>
-          <button data-agg="total">期間合計</button>
-        </span></div>
       </div>
     </div>
-    <div class="fgroup">
-      <div class="fglabel">🔎 絞り込み（部門 ▸ カテゴリ ▸ クラス）</div>
-      <div class="filter-stack">
-        <div><label>① 部門</label><select id="fDept"><option value="">（指定なし）</option></select></div>
-        <div><label>② カテゴリ</label><select id="fCat" disabled><option value="">（部門を先に）</option></select></div>
-        <div><label>③ クラス</label><select id="fClass" disabled><option value="">（カテゴリを先に）</option></select></div>
-      </div>
+    <div class="filter-stack av-filters">
+      <div><label for="fDept">① 部門</label><select id="fDept"><option value="">（指定なし）</option></select></div>
+      <div><label for="fCat">② カテゴリ</label><select id="fCat" disabled><option value="">（部門を先に）</option></select></div>
+      <div><label for="fClass">③ クラス</label><select id="fClass" disabled><option value="">（カテゴリを先に）</option></select></div>
     </div>
-    <div class="fgroup" style="border-bottom:none;margin-bottom:0">
-      <div class="fglabel">📊 見るレベル と 実行</div>
-      <div class="toolbar">
-        <div class="lvl-field"><label>見るレベル（絞り込みより1つ下〜）</label><select id="level"></select></div>
-        <button class="btn btn-primary" id="runBtn">▶ 分析を実行</button>
-        <button class="btn btn-ghost" id="resetBtn">リセット</button>
-      </div>
-      <div class="abc-mode-row">
-        <span class="abc-mode-lbl">ABC表示</span>
-        <span class="seg" id="abcModeSeg">
-          <button data-abc="normal" class="on">通常ABC</button>
-          <button data-abc="byclass">グループ別ABC</button>
-        </span>
-        <span id="abcGroupWrap" style="display:none">
-          <label for="abcGroupBy" style="margin-left:.6rem">まとめる単位</label>
-          <select id="abcGroupBy"></select>
-        </span>
-        <span class="abc-mode-hint">※グループ別＝選んだ段ごとにまとめて順位付け＋小計を表示</span>
-      </div>
-      <div class="status-bar" id="status">準備中…</div>
-      <!-- 2026-08-18: 旧形式データを含む期間の警告（受入条件E-④）。
-           改修前に生成された月のCSVは商品名を持たないため、同一コードの別商品が
-           1行に合算されたままになる。名前だけの問題ではなく数値が混ざるので、
-           無表示だと「正しく見えてしまう」＝必ず出す。 -->
-      <div id="legacyNote" style="display:none;margin-top:.5rem;padding:.55rem .7rem;border-radius:6px;
-           background:#4a3608;border:1px solid #8a6d1a;color:#ffd98a;font-size:.78rem;line-height:1.5"></div>
-      <!-- 2026-08-27: 廃棄データを手動補正した日を含む期間の告知（PO指示）。
-           元データの入力ミスを補正した事実を伏せると「いつの間にか値が変わっている」
-           状態になるため、該当日を含む期間を見たら必ず出す。 -->
-      <div id="wasteOverrideNote" style="display:none;margin-top:.5rem;padding:.55rem .7rem;border-radius:6px;
-           background:#0b3a4a;border:1px solid #1a6d8a;color:#8fd8ff;font-size:.78rem;line-height:1.5"></div>
-      <!-- 2026-10-14 WASTE_NO_POS_V1: 売上のデータが届いていない店×日の廃棄を、合計と率に入れていないことのお知らせ（PO 2026-10-14）。
-           選んでいる期間と集計範囲に入っているときだけ出す。× で閉じる。画面を覆う表示やダイアログは使わない（分析画面を止めない）。 -->
-      <div id="wasteExclNote" style="display:none;margin-top:.5rem;padding:.55rem .7rem;border-radius:6px;
-           background:#0b3a4a;border:1px solid #1a6d8a;color:#8fd8ff;font-size:.78rem;line-height:1.5"></div>
-      <!-- 2026-10-07 DATA_GAP_NOTICE_V1: 届いたデータの行が欠けている店×日のお知らせ（PO 案A）。
-           選んでいる期間と集計範囲に入っているときだけ出す。× で閉じる。画面を覆う表示やダイアログは使わない（分析画面を止めない）。 -->
-      <div id="dataGapNote" style="display:none;margin-top:.5rem;padding:.55rem .7rem;border-radius:6px;
-           background:#4a3608;border:1px solid #8a6d1a;color:#ffd98a;font-size:.78rem;line-height:1.5"></div>
-      <!-- 2026-09-14 NAME_SPLIT_NOTICE_V1: 商品名が店によって違う商品のお知らせ（PO 決定4）。
-           1行だけ・× で閉じる。画面を覆う表示やダイアログは使わない（分析画面を止めない）。 -->
-      <div id="nameSplitNote" style="display:none;margin-top:.5rem;padding:.55rem .7rem;border-radius:6px;
-           background:#4a3608;border:1px solid #8a6d1a;color:#ffd98a;font-size:.78rem;line-height:1.5"></div>
-      <!-- 2026-09-14 BLANK_NAME_NOTICE_V1: 商品名が届いていない商品のお知らせ（PO 決定・連絡先 生鮮惣菜課 三田）。
-           1行だけ・× で閉じる。画面を覆う表示やダイアログは使わない（分析画面を止めない）。 -->
-      <div id="blankNameNote" style="display:none;margin-top:.5rem;padding:.55rem .7rem;border-radius:6px;
-           background:#4a3608;border:1px solid #8a6d1a;color:#ffd98a;font-size:.78rem;line-height:1.5"></div>
-      <div class="progress-bar" id="prog" style="display:none"><div class="fill" id="progFill" style="width:0%"></div></div>
-      <p style="font-size:.74rem;color:var(--muted);margin-top:.4rem">※集計範囲と、店舗・部門ごとの中分類・小分類・クラスは、このPCに記憶します（次に開いたときも残ります）。期間とそのほかの選択は、この画面を閉じるまで記憶します。</p>
+    <div class="filter-stack">
+      <div><label for="level">見るレベル</label><select id="level"></select></div>
     </div>
+    <div class="av-run">
+      <button class="btn btn-primary" id="runBtn">▶ 分析を実行</button>
+      <button class="btn btn-ghost" id="resetBtn">リセット</button>
+      <button type="button" class="av-q" data-help="cond" aria-label="選び方">?</button>
+    </div>
+    <div class="status-bar" id="status">準備中…</div>
+    <div class="progress-bar" id="prog" style="display:none"><div class="fill" id="progFill" style="width:0%"></div></div>
+    <!-- お知らせ: 件数と種類はいつも見える・押すと中身（元の6つの箱のまま。出す・消すは元の台本が決める） -->
+    <details class="av-notes" id="avNotes" hidden>
+      <summary><b id="avNotesN"></b><span id="avNotesK"></span></summary>
+      <div id="legacyNote" class="av-note" style="display:none"></div>
+      <div id="dataGapNote" class="av-note" style="display:none"></div>
+      <div id="wasteExclNote" class="av-note" style="display:none"></div>
+      <div id="wasteOverrideNote" class="av-note" style="display:none"></div>
+      <div id="nameSplitNote" class="av-note" style="display:none"></div>
+      <div id="blankNameNote" class="av-note" style="display:none"></div>
+    </details>
   </section>
 
-  <details class="cfg" open>
-    <summary>⚙ 閾値設定（色分け／ABC区分。このPC内に 部門/中分類/小分類/クラス別で保持）</summary>
+  <details class="cfg">
+    <summary>⚙ 色と A/B/C の境目</summary>
     <div class="cfg-body">
-      <div class="cfg-row" id="thrModeRow">
-        <b>編集対象 →</b> <span id="thrEditLabel" style="color:var(--brand);font-weight:600">自分の設定を編集中</span>
-        <span style="color:var(--muted);font-size:.78rem">（通常はそのまま「自分の設定」を編集。このPCに保持）</span>
-        <button type="button" id="thrAdminBtn" class="btn btn-ghost" style="padding:.25rem .7rem;font-size:.82rem">🔧 管理者デフォルト設定…</button>
-      </div>
-      <div id="adminBanner" style="display:none;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:8px;padding:.45rem .7rem;font-size:.84rem;font-weight:600;margin:.1rem 0 .4rem">
-        ⚠ 管理者デフォルト編集中：ここで保存した値が、このPCの全ユーザーの既定になります。
-        <button type="button" id="thrAdminExit" class="btn btn-ghost" style="padding:.15rem .6rem;font-size:.8rem;margin-left:.5rem">編集を終了</button>
-      </div>
       <div class="cfg-row">
-        <b>ABC区分（売上累積構成比）</b>
-        A ＝ 累積 <input type="number" id="abcA" value="80" min="1" max="99">% 以下 ／
-        B ＝ <input type="number" id="abcB" value="95" min="1" max="100">% 以下 ／ 残り C ／ 売上0＝D
+        <b>A/B/C（売上高の累積）</b>
+        <span>A <input type="number" id="abcA" value="80" min="1" max="99">% まで</span>
+        <span>B <input type="number" id="abcB" value="95" min="1" max="100">% まで</span>
       </div>
       <div class="cfg-row">
         <b>ロス率・値引率の色</b>
-        🟦低め ＜ <input type="number" id="thrBlue" value="5" step="0.5">% ≦ ⬜正常 ＜
-        <input type="number" id="thrYellow" value="15" step="0.5">% ≦ 🟨注意 ＜
-        <input type="number" id="thrRed" value="20" step="0.5">% ≦ 🟥高め
+        <span>🟦 <input type="number" id="thrBlue" value="5" step="0.5">% より下</span>
+        <span>🟨 <input type="number" id="thrYellow" value="15" step="0.5">% から</span>
+        <span>🟥 <input type="number" id="thrRed" value="20" step="0.5">% から</span>
       </div>
       <div class="cfg-row">
         <b>廃棄率の色</b>
-        🟦 ＜ <input type="number" id="wThrBlue" value="0" step="0.1">% ≦ ⬜ ＜
-        <input type="number" id="wThrYellow" value="1" step="0.1">% ≦ 🟨 ＜
-        <input type="number" id="wThrRed" value="2" step="0.1">% ≦ 🟥
+        <span>🟦 <input type="number" id="wThrBlue" value="0" step="0.1">% より下</span>
+        <span>🟨 <input type="number" id="wThrYellow" value="1" step="0.1">% から</span>
+        <span>🟥 <input type="number" id="wThrRed" value="2" step="0.1">% から</span>
       </div>
       <div class="cfg-row" id="thrSaveRow">
-        <b>保存先 →</b> <span id="thrTargetLabel" style="color:var(--brand);font-weight:600">全体の既定</span>
-        上の閾値を <button type="button" id="thrSaveBtn" class="btn btn-primary" style="padding:.25rem .7rem;font-size:.82rem">この保存先に保存</button>
-        <button type="button" id="thrClearBtn" class="btn btn-ghost" style="padding:.25rem .6rem;font-size:.82rem">個別保存を全消去</button>
-        <span style="color:var(--muted);font-size:.78rem">（部門/中分類/小分類/クラスを1つに絞り込むと、その単位に保存。未絞り込み＝全体の既定。クラス▸小分類▸中分類▸部門▸既定 の順で適用）</span>
+        <b>保存先 <span id="thrTargetLabel" style="color:var(--brand)">全体の既定</span></b>
+        <button type="button" id="thrSaveBtn" class="btn btn-primary av-s">保存</button>
+        <button type="button" id="thrClearBtn" class="btn btn-ghost av-s">保存を全部消す</button>
       </div>
-      <div class="cfg-row" id="thrList" style="font-size:.8rem"></div>
+      <div class="cfg-row" id="thrList"></div>
+      <div class="cfg-row" id="thrModeRow">
+        <span id="thrEditLabel">自分の設定を編集中</span>
+        <button type="button" id="thrAdminBtn" class="btn btn-ghost av-s">🔧 この PC の既定…</button>
+      </div>
+      <div id="adminBanner" style="display:none">
+        ⚠ この PC の全員の既定を編集中
+        <button type="button" id="thrAdminExit" class="btn btn-ghost av-s">終了</button>
+      </div>
     </div>
   </details>
 
   </aside>
   <main class="main">
 
+  <section id="avStart"><p>範囲・期間・部門を選び、<b>「分析を実行」</b>を押してください。</p></section>
+
   <section class="card" id="rankCard" style="display:none">
     <div class="rank-head">
-      <h2 id="rankTitle">📋 一覧</h2>
+      <h2 id="rankTitle">一覧</h2>
       <div class="tbl-search" id="tblSearchBox">
         <span class="ts-ico">🔍</span>
-        <input id="tblSearch" type="search" placeholder="名称を検索（ひらがな・カタカナ・ローマ字・読みでも）" autocomplete="off">
+        <input id="tblSearch" type="search" placeholder="名称を検索" aria-label="名称を検索（ひらがな・カタカナ・ローマ字・読みでも）" title="ひらがな・カタカナ・ローマ字・読みでも探せます" autocomplete="off">
         <span id="tblSearchCount" class="ts-count"></span>
         <button type="button" id="tblSearchPrev" class="ts-nav" title="前の一致へ">▲</button>
         <button type="button" id="tblSearchNext" class="ts-nav" title="次の一致へ">▼</button>
         <button type="button" id="tblSearchClear" class="ts-nav" title="クリア">×</button>
       </div>
       <div class="rank-tools">
-        <span class="click-hint">💡 曜日の数量セルをクリック→曜日指標</span>
         <button type="button" id="exportXlsBtn" class="btn btn-ghost rank-btn">📥 Excel出力</button>
         <button type="button" id="printBtn" class="btn btn-ghost rank-btn">🖨 印刷</button>
+        <button type="button" class="av-q" data-help="table" aria-label="表の見方">?</button>
       </div>
     </div>
     <div id="totalBanner" class="total-banner" style="display:none"></div>
+    <div class="av-view" id="avView">
+      <span class="seg" id="aggSeg" role="group" aria-label="集計">
+        <button data-agg="avg" class="on">1日平均</button>
+        <button data-agg="total">期間合計</button>
+      </span>
+      <span class="seg" id="abcModeSeg" role="group" aria-label="ABC の付け方">
+        <button data-abc="normal" class="on">通常ABC</button>
+        <button data-abc="byclass">グループ別ABC</button>
+      </span>
+      <span id="abcGroupWrap" style="display:none"><label for="abcGroupBy">まとめる単位</label> <select id="abcGroupBy"></select></span>
+      <span class="abc-mode-hint" hidden></span>
+      <button type="button" id="avCls" class="av-chip" hidden></button>
+      <span id="avWhy" class="av-why" role="status" hidden></span>
+    </div>
     <div id="clsRuleNote" class="cls-rule-note" style="display:none"></div>
     <div id="emptyState" class="empty-state" style="display:none"></div>
     <div class="tbl-wrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
     <div class="legend">
-      <span><span class="sw" style="background:var(--hl-blue)"></span>低め＝チャンスロス懸念</span>
-      <span><span class="sw" style="background:#fff"></span>正常</span>
-      <span><span class="sw" style="background:var(--hl-yellow)"></span>上昇注意</span>
-      <span><span class="sw" style="background:var(--hl-red)"></span>高め＝販売方法見直し/入替検討</span>
-      <span><span class="sw" style="background:#fca5a5"></span><span class="emg-badge" style="margin-right:.3rem">🚨販促方法要検討</span>ロス率/値引率30%超＝緊急</span>
-      <span>｜区分 <span class="abc-A">A</span><span class="abc-B">B</span><span class="abc-C">C</span><span class="abc-D">D</span></span>
-      <span><span class="nr-tag">対象外</span>＝ABC の判定と色から外す分類（合計には含む）</span>
+      <span>ロス率</span>
+      <span><i class="sw b"></i>低め</span><span><i class="sw w"></i>正常</span><span><i class="sw y"></i>上がり気味</span><span><i class="sw r"></i>高め</span><span><i class="sw e"></i>30%超</span>
     </div>
   </section>
 
@@ -872,10 +841,11 @@ async function fetchCsv(url){ const r=await fetch(_bust(url),{cache:"no-cache"})
 async function fetchJson(url){ const r=await fetch(_bust(url),{cache:"no-cache"}); if(!r.ok) throw new Error(`fetch ${url}: ${r.status}`); return r.json(); }
 function normCode(c){ return String(c==null?"":c).trim(); }
 function canonItem(c){ let s=normCode(c).replace(/^0+/,""); return s||"0"; } // 先頭ゼロ除去で正規化（廃棄12桁⇔マスタ13桁の桁ズレ吸収）
-function fmtJPY(n){ if(!isFinite(n)) return "-"; return Math.round(n).toLocaleString("ja-JP"); }
-function fmtInt(n){ if(!isFinite(n)) return "-"; return Math.round(n).toLocaleString("ja-JP"); }
+const _fmt0=new Intl.NumberFormat("ja-JP"), _fmt1=new Intl.NumberFormat("ja-JP",{minimumFractionDigits:1,maximumFractionDigits:1});
+function fmtJPY(n){ if(!isFinite(n)) return "-"; return _fmt0.format(Math.round(n)); }
+function fmtInt(n){ if(!isFinite(n)) return "-"; return _fmt0.format(Math.round(n)); }
 // 数量表示：合計モードは整数（1パック単位）。平均モードは小数第1位（3個÷20日=0.15等が0で消えないように）。
-function fmtQ(n){ if(!isFinite(n)) return "—"; return state.agg==="avg" ? n.toLocaleString("ja-JP",{minimumFractionDigits:1,maximumFractionDigits:1}) : Math.round(n).toLocaleString("ja-JP"); }
+function fmtQ(n){ if(!isFinite(n)) return "—"; return state.agg==="avg" ? _fmt1.format(n) : _fmt0.format(Math.round(n)); }
 function fmtPct(n){ if(!isFinite(n)) return "—"; return (n*100).toFixed(1)+"%"; }
 function setStatus(t){ document.getElementById("status").textContent = t; }
 function setProg(p){ const f=document.getElementById("progFill"); document.getElementById("prog").style.display = (p>=0&&p<100)?"":"none"; f.style.width=(p<0?0:p>100?100:p)+"%"; }
@@ -952,14 +922,14 @@ async function init(){
   loadNameSplitNote();   // 2026-09-14 NAME_SPLIT_NOTICE_V1・NAME_SPLIT_DEPT_V1: 商品マスタの後・待たない・失敗しても本体は動く
   loadClsActive();       // ABC_CLS_RULES_V1: 裏で読み、読めたら中分類の選択肢を作り直す（待たない）
   state._ready = true;
-  setStatus(`マスタ ${Object.keys(state.stores).length} 店 / ${items.length} 商品 読込済。条件を選んで「分析を実行」`);
+  setStatus(`${Object.keys(state.stores).length}店・${items.length.toLocaleString("ja-JP")}商品を読込済`);
 }
 
 function storesSortedByArea(){
   return Object.values(state.stores).sort((a,b)=>{
     const ra=AREA_ORDER.indexOf(a.area), rb=AREA_ORDER.indexOf(b.area);
     if(ra!==rb) return (ra<0?99:ra)-(rb<0?99:rb);
-    return a.name.localeCompare(b.name,"ja");
+    return window.PosOrder.storeCmp(a,b);
   });
 }
 function buildScopeOptions(){
@@ -1991,6 +1961,7 @@ async function runAnalysis(){
     if(!from||!to){ alert("期間を入力してください"); return; }
     if(from>to){ alert("開始日が終了日より後です"); return; }
     const kFrom=toKey(from), kTo=toKey(to);
+    window.AbcView.run(from, to, kFrom, kTo);   // 1224a
     const stores = scopeStores(scope);
 
     if(level==="item" && !flt.dept){ alert("商品レベルは『絞り込み① 部門』を選んでください（商品データが部門単位のため）"); return; }
@@ -2269,7 +2240,7 @@ function finishResult(level, list, dayCount, ctx){
   if(list.length===0){ renderEmptyState(); return; }   // 明確な「データがありません」表示（フリーズ誤認防止）
   applyAbc();      // ABC区分＋並び（通常ABC／クラス別ABC をモードで切替）
   renderResult();
-  let msg = `分析完了：${levelLabel(level)} ${state.result.rows.length}件 / 対象日数 ${dayCount}日 / 範囲 ${scopeLabel(ctx.scope)}`;
+  let msg = `分析完了`;
   if(ctx.excl && ctx.excl.n>0) msg += `（分類不明＝売上${fmtJPY(ctx.excl.sales)}円・廃棄${fmtJPY(ctx.excl.waste)}円分を除外）`;
   setStatus(msg);
   renderLegacyNote(ctx);
@@ -3159,30 +3130,19 @@ function renderResult(){
   const aggL = state.agg==="avg" ? "1日平均" : "期間合計";
   // ABC_GROUPBY_V1(S5): 単位は段名から。旧は dept/cat 決め打ちで、新体系では常に「クラス」と出ていた。
   const modeNote = r.grouped ? `・${r.groupLabel}ABC ${r.grouped.length}${r.groupUnitLabel||"件"}` : "";
-  document.getElementById("rankTitle").textContent = `📋 ${levelLabel(r.level)}別 一覧（${aggL}・${r.rows.length}件${modeNote}）`;
+  window.AbcView.title(r, modeNote);   // 1224a
 
   // 合計バナー（結果ヘッダに大きく表示）
   const T=r.total;
-  const lossHl = rateClass(T.lossRate,"loss",defThr());
-  const tile=(lbl,val,cls,big)=>`<div class="tb-tile${big?' tb-big':''} ${cls||''}"><div class="tb-lbl">${lbl}</div><div class="tb-val">${val}</div></div>`;
   const tb=document.getElementById("totalBanner"); tb.style.display="";
-  tb.innerHTML =
-    `<div class="tb-head">📌 ${rangeLabel(r.ctx)}・合計 <span class="tb-sub">対象 ${r.days}日・${aggL}</span></div>`+
-    `<div class="tb-grid">`+
-      tile("売上", "¥"+fmtJPY(valByAgg(T.sales)), "")+
-      tile("販売数", fmtQ(valByAgg(T.qty)), "")+
-      tile("ロス率", fmtPct(T.lossRate), lossHl, true)+
-      tile("値引率", fmtPct(T.discRate), "")+
-      tile("廃棄率", fmtPct(T.wasteRate), "")+
-      tile("ロス額", "¥"+fmtJPY(valByAgg(T.loss))+`<span class="tb-bd">値引 ${fmtJPY(valByAgg(T.disc))}／廃棄 ${fmtJPY(valByAgg(T.waste))}</span>`, "")+
-    `</div>`;
+  tb.innerHTML = window.AbcView.banner(r);   // 1224a
 
   // テーブル：順位｜区分｜名称｜月〜日(数量)｜合計数量｜売上金額｜ロス率｜値引率｜廃棄率
   const valL = state.agg==="avg" ? "1日平均" : "合計";
   const wdTh = WD_ORDER.map(idx=>`<th class="num wd">${WD_LABEL[idx]}</th>`).join("");
   document.querySelector("#tbl thead").innerHTML =
     `<tr><th>順位</th><th>区分</th><th>${levelLabel(r.level)}名</th>`+ wdTh +
-    `<th class="num">合計数量(${valL})</th><th class="num">売上金額(${valL})</th>`+
+    `<th class="num">${window.AbcView.sumLabel()}</th><th class="num">売上高</th>`+
     `<th class="rate">ロス率</th><th class="rate">値引率</th><th class="rate">廃棄率</th></tr>`;
   const hasDQ = !!(r.ctx && r.ctx.hasDiscQty); // 値引数量が取れるのは商品レベルのみ（loss_uiに列なし）
   const wdCount = (r.ctx && r.ctx.wdCount) || [1,1,1,1,1,1,1];
@@ -3205,11 +3165,11 @@ function renderResult(){
       const bg = nr ? "" : (emgCell ? "background:#fca5a5;" : hlStyle(rateClass(rate,metric,v)));
       return `<td class="rate" style="${bg}">${fmtPct(rate)}<span class="sub">${fmtJPY(valByAgg(amt))}円・${qs}</span></td>`;
     };
-    const wdCells = WD_ORDER.map(idx=>`<td class="num wd" style="${rowBg}">${fmtQ(wdVal(g,idx))}</td>`).join("");
+    const wdCells = WD_ORDER.map(idx=>`<td class="num wd" style="${rowBg}">${window.AbcView.cell(g,idx)}</td>`).join("");
     return `<tr${cl}${isTotal?' data-total="1"':` data-ri="${ri!=null?ri:rank-1}"`}>`+
       `<td style="${rowBg}">${rk}</td><td style="${rowBg}">${abc}</td><td class="big" style="${rowBg}">${nm}</td>`+
       wdCells+
-      `<td class="num" style="${rowBg}">${fmtQ(valByAgg(g.qty))}</td>`+
+      `<td class="num" style="${rowBg}">${window.AbcView.sum(g)}</td>`+
       `<td class="num" style="${rowBg}">${fmtJPY(valByAgg(g.sales))}</td>`+
       rcell(g.lossRate, g.loss, (g.dqty||0)+(g.wqty||0), hasDQ, "loss")+
       rcell(g.discRate, g.disc, g.dqty||0, hasDQ, "loss")+
@@ -3226,10 +3186,10 @@ function renderResult(){
     const gnr = !!(state.clsRules && HIER.isNew && grp.path && grp.path[1] && state.clsRules.noRank.has(grp.path[0]+"|"+grp.path[1]));   // ABC_CLS_RULES_V1
     const gemg = !gnr && (isFinite(Tg.lossRate)&&Tg.lossRate>EMERGENCY_RATE)||(isFinite(Tg.discRate)&&Tg.discRate>EMERGENCY_RATE);
     const rc=(rate,amt,metric)=>{ const emgCell=(metric==="loss"&&isFinite(rate)&&rate>EMERGENCY_RATE); const bg=gnr?"":(emgCell?"background:#fca5a5;":hlStyle(rateClass(rate,metric,v))); return `<td class="rate" style="${bg}">${fmtPct(rate)}<span class="sub">${fmtJPY(valByAgg(amt))}円</span></td>`; };
-    const wd=WD_ORDER.map(idx=>`<td class="num wd">${fmtQ(wdVal(Tg,idx))}</td>`).join("");
+    const wd=WD_ORDER.map(idx=>`<td class="num wd">${window.AbcView.cell(Tg,idx)}</td>`).join("");
     return `<tr class="cls-head" data-grp="${gi}"><td class="ch-rk">▣</td><td></td>`+
       `<td class="big"><span class="nm-txt">${escapeHtml(grp.name)}</span><span class="ch-sub">${grp.rows.length}${grpUnit}</span>${gemg?'<span class="emg-badge">🚨販促方法要検討</span>':''}</td>`+ wd+
-      `<td class="num">${fmtQ(valByAgg(Tg.qty))}</td>`+
+      `<td class="num">${window.AbcView.sum(Tg)}</td>`+
       `<td class="num">${fmtJPY(valByAgg(Tg.sales))}</td>`+
       rc(Tg.lossRate,Tg.loss,"loss")+rc(Tg.discRate,Tg.disc,"loss")+rc(Tg.wasteRate,Tg.waste,"waste")+`</tr>`;
   };
@@ -3251,6 +3211,7 @@ function renderResult(){
     if(r.rows.length>CAP) html += `<tr><td colspan="15" style="text-align:center;color:#991b1b">…上位${CAP}件のみ表示（全${r.rows.length}件）</td></tr>`;
   }
   document.querySelector("#tbl tbody").innerHTML = html;
+  window.AbcView.after(r);   // 1224a
   syncMainHeight();
   applySearch();   // 再描画後に検索ハイライトを再適用
 }
@@ -3326,7 +3287,7 @@ function syncMainHeight(){
     // 9/22 画面で確認: 一番下まで流すと、一覧の下の余白（ページの下端まで）の分だけカードが押し上げられ、
     //   題・検索窓が画面の上にはみ出した。カードの実際の高さ（表の枠以外）と下の余白を測って、その分だけ表の枠を短くする。
     const layout=document.querySelector(".layout");
-    const below=layout?Math.max(0, Math.round(document.documentElement.scrollHeight-(layout.getBoundingClientRect().bottom+window.scrollY))):0;
+    const below=layout?window.AbcView.below():0;   // 1224a
     const extra=card.getBoundingClientRect().height-tw.getBoundingClientRect().height;
     maxH=Math.max(240, Math.round(window.innerHeight-topGap-extra-below-6));
   }
@@ -3345,8 +3306,8 @@ function exportExcel(){
     .replace(/var\(--brand\)/g,"#1f6feb").replace(/var\(--ink\)/g,"#111827").replace(/var\(--muted\)/g,"#6b7280").replace(/var\(--line\)/g,"#e6e8ee");
   const aggL = state.agg==="avg" ? "1日平均" : "期間合計";
   const T=r.total;
-  const cap = `単品ABC・ロス率分析　【${rangeLabel(r.ctx)}】　${levelLabel(r.level)}${r.grouped?("・"+r.groupLabel+"ABC"):"・通常ABC"}　対象${r.days}日（${aggL}）`;
-  const summary = `合計：売上 ${fmtJPY(valByAgg(T.sales))}円／販売数 ${fmtQ(valByAgg(T.qty))}／ロス率 ${fmtPct(T.lossRate)}（値引 ${fmtPct(T.discRate)}＋廃棄 ${fmtPct(T.wasteRate)}）／ロス額 ${fmtJPY(valByAgg(T.loss))}円`;
+  const cap = `単品ABC・ロス率分析　【${rangeLabel(r.ctx)}】　${levelLabel(r.level)}${r.grouped?("・"+r.groupLabel+"ABC"):"・通常ABC"}　対象${r.days}日（${aggL}・曜日の列＝${window.AbcView.label()}）`;
+  const summary = `合計：売上高 ${fmtJPY(valByAgg(T.sales))}円／点数 ${fmtQ(valByAgg(T.qty))}／ロス率 ${fmtPct(T.lossRate)}（値引 ${fmtPct(T.discRate)}＋廃棄 ${fmtPct(T.wasteRate)}）／ロス額 ${fmtJPY(valByAgg(T.loss))}円${window.AbcView.excel()}`;
   const style = "table{border-collapse:collapse;font-family:Meiryo,sans-serif;font-size:11px}"
     +"td,th{border:1px solid #c9ced8;padding:3px 6px;vertical-align:middle}"
     +"th{background:#eff3fb;color:#1e3a8a;font-weight:bold;text-align:left}"
@@ -3443,7 +3404,7 @@ function showWdOverlay(g, mx, my){
   // 指数（線・右軸）＝淡い青で控えめに
   const dots=idx.map((v,i)=>{ const vy=Yi(cl(v)), above=v>=100; const tc=v>=110?'#f87171':v<=90?'#60a5fa':'#94a3b8'; return `<circle cx="${X(i).toFixed(1)}" cy="${vy.toFixed(1)}" r="5" fill="#fff" stroke="#93c5fd" stroke-width="3"/><text x="${X(i).toFixed(1)}" y="${(above?vy-11:vy+22).toFixed(1)}" text-anchor="middle" font-size="14" font-weight="700" fill="${tc}">${Math.round(v)}</text>`; }).join("");
   // 軸ラベル：左＝数量(琥珀)／右＝指数(青)
-  const axisTxt=`<text x="10" y="${(padT-16).toFixed(1)}" font-size="16" font-weight="800" fill="#b45309">数量</text>`+
+  const axisTxt=`<text x="10" y="${(padT-16).toFixed(1)}" font-size="16" font-weight="800" fill="#b45309">点数</text>`+
     `<text x="${(W-10).toFixed(1)}" y="${(padT-16).toFixed(1)}" text-anchor="end" font-size="15" font-weight="700" fill="#93c5fd">指数</text>`+
     `<text x="${(padL-8).toFixed(1)}" y="${(baseY-1).toFixed(1)}" text-anchor="end" font-size="12" fill="#b45309">0</text>`+
     `<text x="${(padL-8).toFixed(1)}" y="${(padT+10).toFixed(1)}" text-anchor="end" font-size="12" fill="#b45309">${fmtQ(qMax)}</text>`+
@@ -3459,17 +3420,17 @@ function showWdOverlay(g, mx, my){
   // 曜日別 表（数量＋ロス率/値引率/廃棄率）＋右端に期間平均
   const v=thrValues(g, r.level);
   const rates=weekdayRatesOf(g);
-  const head=WD_ORDER.map(wi=>`<th class="${wi===0?'sun':wi===6?'sat':''}">${WD_LABEL[wi]}</th>`).join("")+`<th class="avg-col">平均</th>`;
+  const head=WD_ORDER.map(wi=>`<th class="${wi===0?'sun':wi===6?'sat':''}">${WD_LABEL[wi]}</th>`).join("")+`<th class="avg-col">${state.agg==="avg"?"平均":"合計"}</th>`;
   const qtyRow=WD_ORDER.map((wi,i)=>`<td class="${wi===0?'sun':wi===6?'sat':''}">${fmtQ(qty[i])}</td>`).join("")+`<td class="avg-col">${fmtQ(valByAgg(g.qty))}</td>`;
   const rcRow=(key,metric,avgRate)=> rates.map(rt=> rt.has ? `<td style="${hlStyle(rateClass(rt[key],metric,v))}">${fmtPct(rt[key])}</td>` : `<td style="color:#cbd5e0">—</td>`).join("")+`<td class="avg-col" style="${hlStyle(rateClass(avgRate,metric,v))}">${fmtPct(avgRate)}</td>`;
   const cols=`<colgroup><col style="width:${TL}px">`+WD_ORDER.map(()=>`<col style="width:${WC.toFixed(2)}px">`).join("")+`<col style="width:${TA}px"></colgroup>`;
   const tbl=`<table class="wdr">${cols}<thead><tr><th></th>${head}</tr></thead><tbody>`+
-    `<tr><th>数量</th>${qtyRow}</tr>`+
+    `<tr><th>点数</th>${qtyRow}</tr>`+
     `<tr><th>ロス率</th>${rcRow("loss","loss",g.lossRate)}</tr>`+
     `<tr><th>値引率</th>${rcRow("disc","loss",g.discRate)}</tr>`+
     `<tr><th>廃棄率</th>${rcRow("waste","waste",g.wasteRate)}</tr>`+
     `</tbody></table>`;
-  el.innerHTML=`<button type="button" class="wd-close" title="閉じる">×</button><div class="wt">${escapeHtml(g.name||"")}</div><div class="wsub">曜日：数量（棒・左軸）＋指数（線・右軸/平均=100）／${state.agg==="avg"?"1日平均":"期間合計"}・右端＝期間平均　<span style="color:#93c5fd">（カードはドラッグで移動）</span></div>${svg}${tbl}`;
+  el.innerHTML=`<button type="button" class="wd-close" title="閉じる">×</button><div class="wt">${escapeHtml(g.name||"")}</div><div class="wsub" title="カードはドラッグで動かせます">棒＝点数・線＝指数（平均 100）・${state.agg==="avg"?"1日平均":"期間合計"}</div>${svg}${tbl}`;
   if (window.PosWeek) window.PosWeek.decorate(el, g, { state, WD_ORDER, WD_LABEL, fmtPct, thrValues, rateClass, hlStyle, weekdayRatesOf, scopeLabel, filterLabel,
     redraw: () => { const L = el.style.left, T = el.style.top; _wdCurKey = null; showWdOverlay(g, 0, 0); el.style.left = L; el.style.top = T; } });   // 1217c: 写しの部品
   el.style.display="block";

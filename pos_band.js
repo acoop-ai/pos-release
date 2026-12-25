@@ -133,7 +133,7 @@
   }
   window.PosAbcFilter = { apply: applyFilter, mode: smode };
 
-  // ── 単品分析の「曜日のカード」: 指標の切り替え（点数〈8080 のまま〉・売上金額・来客数・客単価）と、この図だけの印刷 ──
+  // ── 単品分析の「曜日のカード」: 指標の切り替え（点数〈8080 のまま〉・売上高・来客数・客単価）と、この図だけの印刷 ──
   //   元の画面から呼ばれるのは2か所だけ（写しの道具の EDITS）: 商品の行を数える所で add()、カードを描いた後で decorate()。
   //   点数のときは元の図と表に手を入れない（切り替えの帯と印刷の釦を足すだけ）。ほかの指標は、元と同じ置き方で図と表を描き替える
   var WK = { metric: 'qty', period: null };
@@ -143,7 +143,7 @@
     var a = document.getElementById('dateFrom'), b = document.getElementById('dateTo');
     WK.period = { f: a ? a.value : '', t: b ? b.value : '' };
   }, true);
-  var WK_NAMES = { qty: '点数', sales: '売上金額', cust: '来客数', unit: '客単価' };
+  var WK_NAMES = { qty: '点数', sales: '売上高', cust: '来客数', unit: '客単価' };
   var WK_BLUE = { top: '#1d4ed8', bar1: '#3b82f6', bar2: '#93c5fd', text: '#1e3a8a' };   // 増えると嬉しい物＝青の仲間
   var WK_LOSS = { disc: '#D1609B', waste: '#A3201B', total: '#2F3640' };                   // 正: _共通\ロスの色\loss_colors.json
   function wkAdd(x, wi, r) {
@@ -166,7 +166,7 @@
     if (m === 'sales') {
       out.v = O.map(function (wi) { return per(S, wi) / 1000; });
       out.mean = (avg ? sum(S) / days : sum(S)) / 1000;
-      out.idx = idxOf(S); out.dec = 1; out.unit = '千円'; out.label = '売上';
+      out.idx = idxOf(S); out.dec = 1; out.unit = '千円'; out.label = '売上高';
     } else if (m === 'cust') {
       out.v = O.map(function (wi) { return per(p.cust, wi); });
       out.mean = avg ? sum(p.cust) / days : sum(p.cust);
@@ -239,7 +239,7 @@
     var O = c.WD_ORDER, L = c.WD_LABEL, TL = 70, TA = 94, WC = (870 - TL - TA) / 7;
     var cls = function (wi) { return wi === 0 ? 'sun' : wi === 6 ? 'sat' : ''; };
     var cols = '<colgroup><col style="width:' + TL + 'px">' + O.map(function () { return '<col style="width:' + WC.toFixed(2) + 'px">'; }).join('') + '<col style="width:' + TA + 'px"></colgroup>';
-    var head = O.map(function (wi) { return '<th class="' + cls(wi) + '">' + L[wi] + '</th>'; }).join('') + '<th class="avg-col">平均</th>';
+    var head = O.map(function (wi) { return '<th class="' + cls(wi) + '">' + L[wi] + '</th>'; }).join('') + '<th class="avg-col">' + (s.avg || m === 'unit' ? '平均' : '合計') + '</th>';
     var row = function (name, arr, mean, f, style) {
       return '<tr><th>' + name + '</th>' + arr.map(function (v, i) { return '<td class="' + cls(O[i]) + '"' + (style ? ' style="' + style + '"' : '') + '>' + f(v) + '</td>'; }).join('') + '<td class="avg-col"' + (style ? ' style="' + style + '"' : '') + '>' + f(mean) + '</td></tr>';
     };
@@ -260,13 +260,16 @@
   }
   function wkLegend(c, m) {
     var a = c.state.agg === 'avg' ? '1日平均' : '期間合計';
-    if (m === 'sales') return '曜日：売上（千円・棒・左の目盛り）＋指数（線・右の目盛り／平均=100）／' + a + '・右端＝期間平均';
-    if (m === 'cust') return '曜日：来客数（この品を買った客・棒・左の目盛り）＋指数（線・右の目盛り／平均=100）／' + a + '・右端＝期間平均';
-    return '曜日：客単価（この品の売上 ÷ 買った客・青の棒）＋値下がり（定価なら との差・桃）。定価なら＝（売上＋値引き額）÷ 買った客';
+    if (m === 'sales') return '棒＝売上高・線＝指数（平均 100）・' + a;
+    if (m === 'cust') return '棒＝買った客の数・線＝指数（平均 100）・' + a;
+    return '青＝客単価（売上高 ÷ 来客数）・桃＝値引きで下がった分';
   }
   function wkDecorate(el, g, c) {
     var hasCust = !!(g.pbw && g.pbw.ok), m = WK.metric;
-    var why = g.pbw ? '来客数の無い月がまじるため、来客数・客単価は出せません' : '来客数・客単価は商品の行だけ（まとめた行は同じ客を重ねて数えるため）';
+    // まとめた行・合計の行の来客数は、表の部品（abc_view.js）が元の数を読む。まだなら読み始めて、届いたら描き直す
+    WK.g = g;
+    var why = hasCust ? '' : window.AbcView.need(g, function () { if (WK.g === g && el.style.display !== 'none') c.redraw(); });
+    hasCust = !!(g.pbw && g.pbw.ok);
     if ((m === 'cust' || m === 'unit') && !hasCust) m = 'qty';   // この行で出せない指標を選んでいたら、点数（元のカード）を出す。選んだ物は覚えたまま
     WK.shown = m;
     var bar = E('div', 'pb-wk-bar'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', '図の指標');
@@ -331,7 +334,7 @@
     window.addEventListener('afterprint', done);
     window.print();
   }
-  window.PosWeek = { add: wkAdd, decorate: wkDecorate, metric: function () { return WK.metric; } };
+  window.PosWeek = { add: wkAdd, decorate: wkDecorate, metric: function () { return WK.metric; }, set: function (m) { if (WK_NAMES[m]) WK.metric = m; } };   // set＝表で選んだ指標に、カードもそろえる
 
   // ── 上の帯 ──
   var TITLES = { 'index.html': 'POS分析システム', 'store_picker.html': '時間帯動向（店舗別）', 'item_abc_ui.html': '単品分析', 'manual.html': '利用ガイド' };
@@ -367,7 +370,7 @@
     ui.gateBtn.addEventListener('click', function () { if (ui.gateFn) { ui.gateBtn.disabled = true; ui.gateFn(); } });
     ui.gateBee = E('div', 'pb-gate-bee');   // ログインを確かめる間のミツバチ（カードの中・字の行と入れ替える）
     card.appendChild(ui.gateMsg); card.appendChild(ui.gateBee); card.appendChild(ui.gateBtn);
-    ui.gateNote = E('p', 'pb-note', '本部のアカウントでログインします。パスワードは Google の画面（accounts.google.com）でだけ入れてください。'); card.appendChild(ui.gateNote);
+    ui.gateNote = E('p', 'pb-note', '会社のアカウントでログインします。パスワードは Google の画面（accounts.google.com）でだけ入れてください。'); card.appendChild(ui.gateNote);
     ui.gate.appendChild(card);
     document.body.appendChild(ui.gate);
 
