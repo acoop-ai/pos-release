@@ -26,6 +26,7 @@ html[data-pb-page="item_abc"] .av-cond .msel { min-width: 0; }
 html[data-pb-page="item_abc"] .av-cond .msel-pop { right: auto; min-width: 100%; width: max-content; max-width: min(380px, calc(100vw - 110px)); }
 html[data-pb-page="item_abc"] .av-run { display: flex; gap: .45rem; align-items: center; margin-top: .65rem; }
 html[data-pb-page="item_abc"] .av-run #runBtn { flex: 1; padding: .55rem .6rem; font-size: 1rem; }
+html[data-pb-page="item_abc"] #runBtn.av-need { box-shadow: 0 0 0 3px #fff, 0 0 0 6px #f59e0b; }   /* 範囲・期間を替えて、まだ実行していない（1225a） */
 html[data-pb-page="item_abc"] .av-run #resetBtn { padding: .5rem .6rem; font-size: .86rem; font-weight: 500; }
 html[data-pb-page="item_abc"] .status-bar { font-style: normal; font-size: .84rem; line-height: 1.45; margin-top: .4rem; }
 .av-q { flex: none; width: 30px; height: 30px; border: 1px solid #c7d2fe; border-radius: 50%; background: #fff; color: #1e3a8a; font: inherit; font-weight: 700; font-size: .92rem; line-height: 1; cursor: pointer; }
@@ -69,6 +70,7 @@ html[data-pb-page="item_abc"] .total-banner { display: flex; flex-wrap: wrap; al
 .av-metrics button + button { border-left: 1px solid #bfdbfe; }
 .av-metrics button:hover { background: #eff6ff; }
 .av-metrics button[aria-pressed="true"] { background: #1e3a8a; color: #fff; }
+.av-metrics .tb-lbl::before { content: "○ "; font-weight: 400; } .av-metrics button[aria-pressed="true"] .tb-lbl::before { content: "● "; }   /* 4つから1つを選ぶ所と分かる印（1225a） */
 .av-metrics button:focus-visible { outline: 3px solid #93c5fd; outline-offset: -3px; }
 html[data-pb-page="item_abc"] .total-banner .tb-lbl { font-size: .84rem; font-weight: 600; opacity: 1; margin: 0; }
 html[data-pb-page="item_abc"] .total-banner .tb-val { font-size: 1.22rem; font-weight: 800; white-space: nowrap; }

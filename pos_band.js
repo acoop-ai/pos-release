@@ -185,7 +185,7 @@
   }
   // 図（元のカードと同じ大きさ・同じ列の位置。棒＝左の目盛り・0 から／線＝指数・右の目盛り・平均=100）
   function wkSvg(s, c, m) {
-    var W = 870, H = 393, padT = 58, padB = 66, ch = H - padT - padB, TL = 70, TA = 94, WC = (W - TL - TA) / 7;
+    var W = 870, H = 393, padT = 58, padB = 66, ch = H - padT - padB, TL = 124, TA = 94, WC = (W - TL - TA) / 7;
     var X = function (i) { return TL + WC * (i + 0.5); };
     var top = Math.max.apply(null, (s.list || s.v).map(function (v) { return isFinite(v) ? v : 0; }).concat([m === 'unit' ? 1 : 0.1])) * 1.15;
     var Yq = function (v) { return padT + ch * (1 - v / top); };
@@ -236,7 +236,7 @@
   }
   // 表（行の見出し＋月〜日＋平均。元のカードと同じ列の幅）
   function wkTable(s, g, c, m) {
-    var O = c.WD_ORDER, L = c.WD_LABEL, TL = 70, TA = 94, WC = (870 - TL - TA) / 7;
+    var O = c.WD_ORDER, L = c.WD_LABEL, TL = 124, TA = 94, WC = (870 - TL - TA) / 7;
     var cls = function (wi) { return wi === 0 ? 'sun' : wi === 6 ? 'sat' : ''; };
     var cols = '<colgroup><col style="width:' + TL + 'px">' + O.map(function () { return '<col style="width:' + WC.toFixed(2) + 'px">'; }).join('') + '<col style="width:' + TA + 'px"></colgroup>';
     var head = O.map(function (wi) { return '<th class="' + cls(wi) + '">' + L[wi] + '</th>'; }).join('') + '<th class="avg-col">' + (s.avg || m === 'unit' ? '平均' : '合計') + '</th>';
