@@ -3,23 +3,24 @@
 <head>
 <meta charset="UTF-8">
 <!-- 1217a: ここから足した物（8080 の元には無い） -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-3VcZ4He0i0AOVLtYpV2lwwn8OS1GgMYAERsF5wg0jv0=' 'sha256-FSv0jgFPN24BhxwZYZ+Rte+8ChtQDO13WNrajTVDFJ0='; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-3VcZ4He0i0AOVLtYpV2lwwn8OS1GgMYAERsF5wg0jv0=' 'sha256-8/yP/VijUQx2Iwc8Jk6unhnqyyOTIZUNX9Gka797Nhg='; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="stylesheet" href="mitsubachi.css?v=0.5.1">
-<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-25a">
-<link rel="stylesheet" href="popwin.css?v=pos-web-2026-12-25a">
-<link rel="stylesheet" href="abc_view.css?v=pos-web-2026-12-25a">
-<script src="config.js?v=pos-web-2026-12-25a"></script>
-<script src="boot.js?v=pos-web-2026-12-25a"></script>
-<script src="auth.js?v=pos-web-2026-12-25a"></script>
-<script src="pos_reader.js?v=pos-web-2026-12-25a"></script>
-<script src="pos_shim.js?v=pos-web-2026-12-25a"></script>
-<script src="store_order.js?v=pos-web-2026-12-25a"></script>
-<script src="search-norm.js?v=pos-web-2026-12-25a"></script>
-<script src="search-words.js?v=pos-web-2026-12-25a"></script>
+<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-26a">
+<link rel="stylesheet" href="popwin.css?v=pos-web-2026-12-26a">
+<link rel="stylesheet" href="abc_view.css?v=pos-web-2026-12-26a">
+<script src="config.js?v=pos-web-2026-12-26a"></script>
+<script src="boot.js?v=pos-web-2026-12-26a"></script>
+<script src="auth.js?v=pos-web-2026-12-26a"></script>
+<script src="pos_reader.js?v=pos-web-2026-12-26a"></script>
+<script src="pos_shim.js?v=pos-web-2026-12-26a"></script>
+<script src="store_order.js?v=pos-web-2026-12-26a"></script>
+<script src="search-norm.js?v=pos-web-2026-12-26a"></script>
+<script src="search-words.js?v=pos-web-2026-12-26a"></script>
 <script src="mitsubachi.js?v=0.5.1"></script>
-<script src="pos_band.js?v=pos-web-2026-12-25a"></script>
-<script src="popwin.js?v=pos-web-2026-12-25a"></script>
-<script src="abc_view.js?v=pos-web-2026-12-25a"></script>
+<script src="pos_band.js?v=pos-web-2026-12-26a"></script>
+<script src="popwin.js?v=pos-web-2026-12-26a"></script>
+<script src="abc_fill.js?v=pos-web-2026-12-26a"></script>
+<script src="abc_view.js?v=pos-web-2026-12-26a"></script>
 <!-- 1217a: ここまで -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>単品分析モード（単品ABC・ロス率分析） — POS分析システム</title>
@@ -1026,7 +1027,7 @@ function hierNameRawBase(codes, depth){    // 表にある名前だけ（見つ�
   return (m && m[hierPathKey(codes,depth)]) || "";
 }
 function hierNameRaw(codes, depth){    // 見つからなければ "" （フォールバックは呼び手が決める）。クラスの 00 だけは「クラス未設定」
-  return hierNameRawBase(codes, depth) || hierUnsetName(codes, depth);
+  return hierNameRawBase(codes, depth) || hierUnsetName(codes, depth) || window.AbcFill.name(codes, depth);   // 1226a
 }
 function hierNameAt(codes, depth){
   if(depth<1 || depth>HIER.levels.length) return "";
@@ -1203,7 +1204,7 @@ function activeClsKeys(){
       if(out.has(x.k) || !stores.has(x.st)) continue;
       if(x.days.slice(d0-1, d1).indexOf("1")>=0) out.add(x.k);
     }
-    if(ym===endYm) return out;
+    if(ym===endYm) return (out.size || !window.AbcFill.any(stores, f, t)) ? out : null;   // 1226a
     m++; if(m>12){ m=1; y++; }
   }
   return null;
@@ -1761,7 +1762,8 @@ async function ensureDateIndex(){
         if(d){ idx={}; for(const k in d) idx[k]=new Set(d[k]); }
       }catch(e){ idx=null; }
       if(!idx){ idx={}; await Promise.all(months.map(ym=>_loadMonthDates(ym, idx))); }
-      state.dateStores = idx;
+      await window.AbcFill.load();   // 1226a
+      state.dateStores = idx; state.dateAll = window.AbcFill.join(idx);
       const p=document.getElementById("calPop"); if(p && p.style.display!=="none") renderCal();  // 開いていれば反映
       return idx;
     })();
@@ -1770,14 +1772,14 @@ async function ensureDateIndex(){
 }
 // その日、scope の店舗のいずれかにデータがあるか（未ロード時は null＝不明）
 function dayHasScopeData(iso, stores){
-  const idx=state.dateStores; if(!idx) return null;
+  const idx=state.dateAll; if(!idx) return null;
   const ss=idx[iso]; if(!ss) return false;
   for(const st of stores){ if(ss.has(st)) return true; }
   return false;
 }
 // scope のデータ実在期間ラベル（例「2025-09-01 〜 2026-07-06」）
 function availRangeLabel(scope){
-  const idx=state.dateStores; if(!idx) return "";
+  const idx=state.dateAll; if(!idx) return "";
   const stores=scopeStores(scope); const ks=[];
   for(const iso in idx){ const ss=idx[iso]; for(const st of stores){ if(ss.has(st)){ ks.push(iso); break; } } }
   if(!ks.length) return ""; ks.sort();
@@ -1785,7 +1787,7 @@ function availRangeLabel(scope){
 }
 // 指定店舗群・期間[kFrom,kTo] にデータ実在日があるか（日単位）
 async function rangeHasData(stores, kFrom, kTo){
-  const idx=await ensureDateIndex();
+  await ensureDateIndex(); const idx=state.dateAll;
   if(!idx || !Object.keys(idx).length) return true;   // 取得不能ならブロックしない
   for(const iso in idx){ const k=iso.slice(0,4)+iso.slice(5,7)+iso.slice(8,10); if(k<kFrom||k>kTo) continue; const ss=idx[iso]; for(const st of stores){ if(ss.has(st)) return true; } }
   return false;
@@ -1859,7 +1861,7 @@ function renderCal(){ const {y,m}=_calYM;
     //       一覧が1本も取れなかったときだけ、期間を選べなくならないよう今日までを選べる状態にする。
     const has = idxReady ? (idxEmpty ? (iso<=todayIso) : dayHasScopeData(iso, stores)) : false;
     const noData = !has;
-    const e=document.createElement("div"); e.className="cday"+(dow===0?" sun":dow===6?" sat":"")+(noData?" nodata":""); e.textContent=dd; e.dataset.iso=iso; if(noData) e.title="この日は取込済みデータがありません"; grid.appendChild(e); }
+    const e=document.createElement("div"); e.className="cday"+(dow===0?" sun":dow===6?" sat":"")+(noData?" nodata":""); e.textContent=dd; e.dataset.iso=iso; if(noData) e.title="この日は取込済みデータがありません"; else window.AbcFill.cal(e, iso, stores); grid.appendChild(e); }
   paintCal();
 }
 function calOpen(){ const f=document.getElementById("dateFrom").value||ymd(new Date()); const d=new Date(f+"T00:00:00"); _calYM={y:d.getFullYear(),m:d.getMonth()}; renderCal(); document.getElementById("calPop").style.display="block"; }
@@ -2008,6 +2010,7 @@ async function fetchLossStoreRows(sc, kFrom, kTo){
 async function runLossLevel(level, flt, stores, kFrom, kTo){
   await ensureWasteLoaded();
   setStatus("集計中…");
+  const tm = window.AbcFill.open(stores, kFrom, kTo);   // 1226a: 補う日（無ければ null）
   const groups = new Map();
   const days = new Set();
   const excl = { n:0, waste:0, sales:0 };   // 分類不明（売上）／逆引き不能（廃棄）
@@ -2026,6 +2029,7 @@ async function runLossLevel(level, flt, stores, kFrom, kTo){
     const dk = normCode(r.date_key);
     if(dk<kFrom||dk>kTo) return;
     if(!stores.has(normCode(r.store_code))) return;
+    if(tm && !r.tm && +r.sales_amt) tm.saw(dk, normCode(r.store_code));   // 1226a
     const codes=hierCodesOf(r);
     // loss_ui CSV はロールアップ行（店計=部門空／部門計=カテゴリ空／カテゴリ計=クラス空）を含む。
     // 二重計上防止のため黙って除外（「分類不明」注記には含めない）。999999 のみ真の分類不明として注記。
@@ -2043,6 +2047,7 @@ async function runLossLevel(level, flt, stores, kFrom, kTo){
     const sa=Math.abs(parseFloat(r.sales_amt)||0), da=Math.abs(parseFloat(r.discount_amount)||0), wi=weekdayOf(dk);
     g.sales += sa; g.qty += q; g.disc += da;
     g.wd[wi] += q; g.wdSales[wi] += sa; g.wdDisc[wi] += da;
+    if(r.tm) window.AbcFill.mark(g, wi, sa, da);   // 1226a
   };
   if(kFrom >= lossFastFrom()){
     // 直近期間＝全店CSV（30日カットオフ内・1ファイルで高速）
@@ -2072,8 +2077,9 @@ async function runLossLevel(level, flt, stores, kFrom, kTo){
     await Promise.all([w(),w(),w(),w()]);
     setProg(-1); setStatus("集計中…");
   }
+  if(tm) await tm.sales(null, "", foldSales);   // 1226a
   // 廃棄（waste_item ＋ マスタ逆引き：先頭ゼロ正規化・販売日へ-1日シフト）
-  for(const r of state.wasteAll){
+  for(const r of (tm ? state.wasteAll.concat(tm.waste()) : state.wasteAll)){
     if(!stores.has(normCode(r.store_code))) continue;
     const dk = wasteShiftKey(normCode(r.date_key));
     if(dk<kFrom||dk>kTo) continue;
@@ -2089,7 +2095,7 @@ async function runLossLevel(level, flt, stores, kFrom, kTo){
   }
   const wdCount=[0,0,0,0,0,0,0];
   for(const dk of days) wdCount[weekdayOf(dk)]++;
-  finishResult(level, [...groups.values()], days.size, { scope:window.AbcView.cond().scope, flt, excl, hasDiscQty:false, wdCount });
+  finishResult(level, [...groups.values()], days.size, { scope:window.AbcView.cond().scope, flt, excl, hasDiscQty:false, wdCount, tm:tm && tm.info(days) });
 }
 
 // ===== 商品：items CSV（店舗×部門・期間月）＋ waste_item。store集合に対応（エリア/全店合計も商品粒度で可） =====
@@ -2102,18 +2108,21 @@ async function runItemLevel(stores, flt, kFrom, kTo){
   for(const st of storeList){
     for(const m of state.manifest.months){ if(m.ym>=ymFrom && m.ym<=ymTo){ const key=st+"|"+dept; if(m.files&&m.files.items&&m.files.items[key]) targets.push(`${EXPORT_BASE}/${m.files.items[key]}`); } }
   }
-  if(targets.length===0){ renderEmptyState(); return; }
+  const tm = window.AbcFill.open(stores, kFrom, kTo);   // 1226a: 補う日（無ければ null）
+  if(targets.length===0 && !tm){ renderEmptyState(); return; }
   const rows=[]; let done=0; const q=targets.slice();
   async function w(){ while(q.length){ const u=q.shift(); try{ parts[targets.indexOf(u)]=await window.AbcView.itemRows(u); }catch(e){console.warn(e);} done++; setProg(done/(targets.length+1)*100); } }
   const parts=[];   // 1225a
   await Promise.all([w(),w(),w(),w()]);
   for(const p of parts) if(p) for(const x of p) rows.push(x);
+  if(tm) for(const x of await tm.sales(rows, dept)) rows.push(x);   // 1226a: 補った日
   // WASTE_ITEM_ALL_V1（PO 10/15・Dev 13:10）: 廃棄は、部門〜クラスのレベル（runLossLevel）と同じ全店のファイル（state.wasteAll）から、選んだ店の行だけを取る。
   //   店ごとの廃棄ファイルは店舗別の配信（昼すぎ）まで前の日の版のままで、全店のファイル（朝の配信）と決まりが数時間ずれ、
   //   明細の届いていない日の廃棄が商品レベルにだけ残った。元を1つにして、どのレベルでも同じ廃棄を出す。
   //   対象日数（下の days）は今までどおり「その範囲に行がある日」。明細の無い日の廃棄の行は全店のファイルに無いので、部門レベルと同じ数え方になる。
   await ensureWasteLoaded();
   const waste = state.wasteAll.filter(r => stores.has(normCode(r.store_code)));
+  if(tm) for(const r of tm.waste()) waste.push(r);   // 1226a
   setProg(-1); setStatus("集計中…");
   const inRange=(dk)=> dk>=kFrom&&dk<=kTo;
   const _fpathI=hierPathOf(flt);
@@ -2186,18 +2195,19 @@ async function runItemLevel(stores, flt, kFrom, kTo){
     const dk=normCode(r.date_key); if(!inRange(dk)) continue;
     if(!passCC(hierCodesOf(r))) continue;
     const code=normCode(r.item_code); if(!code) continue;
-    if(!(r.item_name||"").trim()) legacyYm.add(dk.slice(0,6));
+    if(!r.tm && !(r.item_name||"").trim()) legacyYm.add(dk.slice(0,6));
     days.add(dk);
     const cn=canonItem(code);
     const x=get(cn,nameFor(r.store_code,cn,r.item_name),hierCodesOf(r)); const qy=parseFloat(r.sales_qty)||0;
-    if(bnIsBlank(r.item_name, x.name, cn)) bnAdd(blankItems, cn, r.store_code, Math.abs(parseFloat(r.sales_amt)||0));   // BLANK_NAME_NOTICE_V1
+    if(!r.tm && bnIsBlank(r.item_name, x.name, cn)) bnAdd(blankItems, cn, r.store_code, Math.abs(parseFloat(r.sales_amt)||0));   // BLANK_NAME_NOTICE_V1
     const sa=Math.abs(parseFloat(r.sales_amt)||0), da=Math.abs(parseFloat(r.discount_amount)||0), wi=weekdayOf(dk);
     x.sales += sa;
     x.qty   += qy;
     x.disc  += da;
     x.dqty  += Math.abs(parseFloat(r.discount_qty)||0);
     x.wd[wi] += qy; x.wdSales[wi] += sa; x.wdDisc[wi] += da;
-    if (window.PosWeek) window.PosWeek.add(x, wi, r);   // 1217c: 曜日ごとの来客数（写しの部品）
+    if (r.tm) window.AbcFill.mark(x, wi, sa, da);   // 1226a: 補った分（来客数は無い）
+    else if (window.PosWeek) window.PosWeek.add(x, wi, r);   // 1217c: 曜日ごとの来客数（写しの部品）
   }
   // 廃棄：部門を逆引きで解決（999999もマスタで部門復元）→当部門のものを canon でマージ・販売日へ-1日シフト
   // 2026-08-18 A-2/C: 廃棄データは商品名を持たない。売上側で解決した「(店,コード)の代表名」を
@@ -2220,7 +2230,7 @@ async function runItemLevel(stores, flt, kFrom, kTo){
   // nameFor() 内でのみ使う＝旧 L996 の「全件を master で上書き」は廃止（すり替わりの元）。
   for(const x of g.values()){ if(!x.name) x.name = masterName(x.key) || ("商品 "+x.key); }
   const wdCount=[0,0,0,0,0,0,0]; for(const dk of days) wdCount[weekdayOf(dk)]++;
-  finishResult("item", [...g.values()], days.size, { scope:window.AbcView.cond().scope, flt, hasDiscQty:true, wdCount, legacyYm:[...legacyYm].sort(), blankItems:[...blankItems.values()] });
+  finishResult("item", [...g.values()], days.size, { scope:window.AbcView.cond().scope, flt, hasDiscQty:true, wdCount, legacyYm:[...legacyYm].sort(), blankItems:[...blankItems.values()], tm:tm && tm.info(days) });
 }
 
 function finishResult(level, list, dayCount, ctx){
@@ -2796,7 +2806,7 @@ function renderWasteExclNote(ctx){
   try{
     const el = document.getElementById("wasteExclNote");
     if(!el) return;
-    const list = state.wasteEx || [];
+    const list = window.AbcFill.wasteEx(ctx);   // 1226a
     if(!list.length){ wxHideNote(); return; }
     const f = (document.getElementById("dateFrom").value||"").replace(/-/g,"");
     const t = (document.getElementById("dateTo").value||"").replace(/-/g,"");
@@ -2912,7 +2922,7 @@ function itemClassOf(g){
 // 行リストを合計（合計行／クラス小計で共用）
 function aggRows(list){
   const T={ sales:0,qty:0,disc:0,dqty:0,waste:0,wqty:0, wd:[0,0,0,0,0,0,0], wdSales:[0,0,0,0,0,0,0], wdDisc:[0,0,0,0,0,0,0], wdWaste:[0,0,0,0,0,0,0] };
-  for(const g of list){ T.sales+=g.sales; T.qty+=g.qty; T.disc+=g.disc; T.dqty+=(g.dqty||0); T.waste+=g.waste; T.wqty+=g.wqty;
+  for(const g of list){ window.AbcFill.sum(T, g); T.sales+=g.sales; T.qty+=g.qty; T.disc+=g.disc; T.dqty+=(g.dqty||0); T.waste+=g.waste; T.wqty+=g.wqty;
     for(let i=0;i<7;i++){ if(g.wd)T.wd[i]+=g.wd[i]; if(g.wdSales)T.wdSales[i]+=g.wdSales[i]; if(g.wdDisc)T.wdDisc[i]+=g.wdDisc[i]; if(g.wdWaste)T.wdWaste[i]+=g.wdWaste[i]; } }
   T.loss=T.disc+T.waste; T.lossRate=T.sales>0?T.loss/T.sales:0; T.discRate=T.sales>0?T.disc/T.sales:0; T.wasteRate=T.sales>0?T.waste/T.sales:0;
   return T;
@@ -3307,7 +3317,7 @@ function exportExcel(){
     .replace(/var\(--brand\)/g,"#1f6feb").replace(/var\(--ink\)/g,"#111827").replace(/var\(--muted\)/g,"#6b7280").replace(/var\(--line\)/g,"#e6e8ee");
   const aggL = state.agg==="avg" ? "1日平均" : "期間合計";
   const T=r.total;
-  const cap = `単品ABC・ロス率分析　【${rangeLabel(r.ctx)}】　${levelLabel(r.level)}${r.grouped?("・"+r.groupLabel+"ABC"):"・通常ABC"}　対象${r.days}日（${aggL}・曜日の列＝${window.AbcView.label()}）`;
+  const cap = `単品ABC・ロス率分析　【${rangeLabel(r.ctx)}】　${levelLabel(r.level)}${r.grouped?("・"+r.groupLabel+"ABC"):"・通常ABC"}　対象${r.days}日（${aggL}・曜日の列＝${window.AbcView.label()}）${window.AbcFill.paper(r)}`;
   const summary = `合計：売上高 ${fmtJPY(valByAgg(T.sales))}円／点数 ${fmtQ(valByAgg(T.qty))}／ロス率 ${fmtPct(T.lossRate)}（値引 ${fmtPct(T.discRate)}＋廃棄 ${fmtPct(T.wasteRate)}）／ロス額 ${fmtJPY(valByAgg(T.loss))}円${window.AbcView.excel()}`;
   const style = "table{border-collapse:collapse;font-family:Meiryo,sans-serif;font-size:11px}"
     +"td,th{border:1px solid #c9ced8;padding:3px 6px;vertical-align:middle}"

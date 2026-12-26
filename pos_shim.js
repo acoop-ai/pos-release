@@ -114,7 +114,7 @@
       // 表と一緒に、カレンダーと「その期間に数があるか」の確かめに使う月のファイル（全店の来店・約 0.6MB）も先に取る
       //   （元の画面は、開いた直後に裏で読み、「実行」はこれを待ってから商品の数を読む）
       var cal = window.PosReader.mirrorPaths(/^v_daily_timeband_cust_store_\d{4}_\d{2}\.csv$/).sort().slice(-14);
-      prefetch(TABLES.concat(cal)).then(function () {
+      prefetch(TABLES.concat('tm_fill_days.csv', cal)).then(function () {
         // 廃棄（全店）は、どのレベルの「実行」でも最初に読む。開いた画面の表が出たあとに、黙って取っておく
         return prefetch([WASTE_ALL], true);
       }).catch(function () { /* 同上 */ });
@@ -149,6 +149,7 @@
       if (from >= '' + t.getFullYear() + pad2(t.getMonth() + 1) + pad2(t.getDate())) paths.push('v_daily_loss_ui_latest.csv');
       else stores.forEach(function (st) { paths.push('v_daily_loss_ui_store_' + st + '_latest.csv'); });
     }
+    if (window.AbcFill) paths = paths.concat(window.AbcFill.paths(new Set(stores), from, to));   // 補う日の数（1226a）
     return paths;
   }
   function abcWarm() {

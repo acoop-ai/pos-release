@@ -93,6 +93,13 @@ html[data-pb-page="item_abc"] .av-view .seg button { padding: .3rem .75rem; font
 .av-chip::after { content: " ▸"; color: #64748b; }
 .av-chip:hover, .av-chip.pw-on { background: #e2e8f0; }
 .av-why { color: #92400e; }
+/* 補った日（1226a）: 見出しの日数の横・カレンダーの点・小窓の一覧 */
+.av-chip.av-tm { margin-left: .6rem; font-size: .84rem; font-weight: 600; background: #fffbeb; border-color: #f59e0b; color: #78350f; vertical-align: middle; }
+.av-chip.av-tm:hover, .av-chip.av-tm.pw-on { background: #fef3c7; }
+html[data-pb-page="item_abc"] .cal-grid .cday.av-tmday { box-shadow: inset 0 -3px 0 #f59e0b; }
+.av-tm-p { margin: 0 0 .5rem; font-size: .95rem; line-height: 1.6; }
+.av-tm-days { margin-top: .5rem; padding-top: .3rem; border-top: 1px solid #e5e7eb; width: 100%; }
+.av-tm-days th { width: 1%; }
 .av-chip[hidden], .av-why[hidden], .abc-mode-hint[hidden], .av-notes[hidden] { display: none; }
 @media screen { html[data-pb-page="item_abc"] body:not(.print-prep) #clsRuleNote { display: none !important; } }   /* 中身は「一覧に出さない分類 ○件」を押すと出る */
 
@@ -106,6 +113,7 @@ html[data-pb-page="item_abc"] body:not(.print-prep) #tbl tr.cls-head td.big { fo
 html[data-pb-page="item_abc"] body:not(.print-prep) #tbl .ch-sub { white-space: nowrap; }
 /* 表の「?」は画面のいちばん上にあるので、小窓を上の帯の高さだけ下げる（× が帯に隠れない） */
 .pw.av-top { margin-top: 34px; }
+@media (min-width: 900px) { .pw.av-low { margin-top: 34px; } }   /* 横に開くとき、上の帯に隠れない */
 html[data-pb-page="item_abc"] body:not(.print-prep) #tbl td.rate { white-space: nowrap; font-size: 1rem; }
 html[data-pb-page="item_abc"] body:not(.print-prep) #tbl td.rate .sub { font-size: .78rem; }
 html[data-pb-page="item_abc"] body:not(.print-prep) #tbl .nr-tag { padding: 0 .2rem; font-size: .72rem; }
