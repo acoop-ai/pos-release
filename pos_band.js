@@ -163,6 +163,10 @@
     var per = function (a, wi) { var v = a[wi] || 0; return avg ? (wc[wi] > 0 ? v / wc[wi] : 0) : v; };
     var idxOf = function (a) { var d0 = sum(a) / days; return O.map(function (wi) { var w = wc[wi] > 0 ? (a[wi] || 0) / wc[wi] : 0; return d0 > 0 ? w / d0 * 100 : 100; }); };
     var out = { avg: avg };
+    if (m !== 'sales') {   // 来客数・客単価は、補った日を外した売上と日数で（1226a）
+      var n = window.AbcFill.net(g, r); wc = n.wc; days = n.days; S = n.S; D = n.D;
+      var per0 = per; per = function (a, wi) { return n.gone[wi] ? NaN : per0(a, wi); };
+    }
     if (m === 'sales') {
       out.v = O.map(function (wi) { return per(S, wi) / 1000; });
       out.mean = (avg ? sum(S) / days : sum(S)) / 1000;
@@ -208,13 +212,15 @@
       labs.push('<text x="' + X(i).toFixed(1) + '" y="' + ly.toFixed(1) + '" text-anchor="middle" font-size="15" font-weight="800" fill="' + WK_BLUE.text + '"' + HALO + '>' + wkNum(v, s.dec) + '</text>');
     });
     if (s.idx) {   // 指数（線・右の目盛り）
-      var lo = Math.min.apply(null, [70].concat(s.idx)), hi = Math.max.apply(null, [130].concat(s.idx)); if (hi - lo < 40) { hi += 10; lo -= 10; }
+      var on = s.idx.map(function (v, i) { return isFinite(s.v[i]); }), fin = s.idx.filter(function (v, i) { return on[i]; });   // 数の無い曜日には点を打たない（1226a）
+      var lo = Math.min.apply(null, [70].concat(fin)), hi = Math.max.apply(null, [130].concat(fin)); if (hi - lo < 40) { hi += 10; lo -= 10; }
       var Yi = function (v) { return padT + ch * (1 - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo)); };
       var pts = s.idx.map(function (v, i) { return [X(i), Yi(v)]; });
       out.push('<line x1="' + TL + '" y1="' + Yi(100).toFixed(1) + '" x2="' + (W - TA) + '" y2="' + Yi(100).toFixed(1) + '" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4 4"/>');
       out.push('<text x="' + (W - TA + 7) + '" y="' + (Yi(100) - 3).toFixed(1) + '" font-size="10" fill="#94a3b8">平均</text>');
-      out.push('<polyline points="' + pts.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ') + '" fill="none" stroke="#64748b" stroke-width="2.5" stroke-linejoin="round"/>');
+      pts.map(function (p, i) { return on[i] ? p[0].toFixed(1) + ',' + p[1].toFixed(1) : '|'; }).join(' ').split('|').forEach(function (q) { if (q.trim()) out.push('<polyline points="' + q.trim() + '" fill="none" stroke="#64748b" stroke-width="2.5" stroke-linejoin="round"/>'); });
       s.idx.forEach(function (v, i) {
+        if (!on[i]) return;
         var vy = Yi(v), ty = v >= 100 ? vy - 10 : vy + 20;
         if (barY[i] != null && Math.abs(ty - barY[i]) < 17) ty = ty < vy ? vy + 20 : vy - 10;   // 棒の数と重なるときは、点の反対側へ
         out.push('<circle cx="' + X(i).toFixed(1) + '" cy="' + vy.toFixed(1) + '" r="4.5" fill="#fff" stroke="#64748b" stroke-width="2.5"/>');
@@ -306,7 +312,7 @@
     var box = E('div', 'pb-wk-printbox'); box.id = 'pbWkPrint';
     box.appendChild(E('h1', '', '単品分析　曜日の動き（' + WK_NAMES[WK.shown || WK.metric] + '）'));
     box.appendChild(E('p', 'pb-wk-pname', g.name || ''));
-    box.appendChild(E('p', 'pb-wk-meta', '範囲：' + scope + (flt ? '　' + flt : '') + '　期間：' + f + ' 〜 ' + t + '（' + (r.days || 0) + '日）　集計：' + (st.agg === 'avg' ? '1日平均' : '期間合計')));
+    box.appendChild(E('p', 'pb-wk-meta', '範囲：' + scope + (flt ? '　' + flt : '') + '　期間：' + f + ' 〜 ' + t + '（' + (r.days || 0) + '日）　集計：' + (st.agg === 'avg' ? '1日平均' : '期間合計') + window.AbcFill.paper(r)));
     var sub = el.querySelector('.wsub');
     box.appendChild(E('p', 'pb-wk-meta', '凡例：' + (sub ? sub.textContent.replace(/（カードはドラッグで移動）/, '').trim() : '')));
     var fig = el.querySelector('svg'), tbl = el.querySelector('table.wdr');

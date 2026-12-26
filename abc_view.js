@@ -14,6 +14,7 @@
     none: '小分類ごとの来客数は、元の数がありません',
     gap: '来客数の元の数が無い日・分類があります',
     big: '範囲か期間が広く、クラスごとの来客数は出せません（店か期間を絞ると出ます）',
+    tm: '補った日の来客数は、元の数がありません',
     load: '来客数を読んでいます',
     err: '来客数を読めませんでした。もう一度押すと読み直します'
   };
@@ -61,6 +62,7 @@
   function custOf(g) {
     var r = state.result;
     if (g.pbw) return g.pbw.ok ? { c: g.pbw.cust } : { why: 'gap' };
+    if (window.AbcFill.all(g)) return { why: 'tm' };   // 補った日しか売れていない（1226a）
     if (r.level === 'item' && g !== r.total && !isGrp(g)) return zero(g);   // 期間に1つも売れていない商品（廃棄だけ）
     var n = nodeOf(g, r);
     if (n.why) return n;
@@ -239,8 +241,8 @@
   }
 
   // ── 表の字 ──
-  function per(v, idx) {
-    var wc = (state.result.ctx && state.result.ctx.wdCount) || [1, 1, 1, 1, 1, 1, 1];
+  function per(v, idx, days) {
+    var wc = days || (state.result.ctx && state.result.ctx.wdCount) || [1, 1, 1, 1, 1, 1, 1];
     return state.agg === 'avg' ? (wc[idx] > 0 ? v / wc[idx] : 0) : v;
   }
   function mark(why) { return why === 'load' ? '…' : '—'; }
@@ -250,17 +252,18 @@
     if (M === 'sales') return fmtJPY(per((g.wdSales && g.wdSales[idx]) || 0, idx));
     var x = custOf(g);
     if (x.why) return mark(x.why);
-    if (M === 'cust') return fmtQ(per(x.c[idx], idx));
-    return x.c[idx] > 0 ? fmtJPY(((g.wdSales && g.wdSales[idx]) || 0) / x.c[idx]) : '—';
+    var n = window.AbcFill.net(g, state.result);   // 補った日を外した売上と日数
+    if (M === 'cust') return n.gone[idx] ? '—' : fmtQ(per(x.c[idx], idx, n.wc));
+    return x.c[idx] > 0 ? fmtJPY((n.S[idx] || 0) / x.c[idx]) : '—';
   }
   function total(g, m) {
     if (m === 'qty') return fmtQ(valByAgg(g.qty));
     if (m === 'sales') return fmtJPY(valByAgg(g.sales));
     var x = custOf(g);
     if (x.why) return mark(x.why);
-    var c = sum7(x.c);
-    if (m === 'cust') return fmtQ(valByAgg(c));
-    return c > 0 ? fmtJPY(g.sales / c) : '—';
+    var c = sum7(x.c), n = window.AbcFill.net(g, state.result);
+    if (m === 'cust') return fmtQ(state.agg === 'avg' ? c / n.days : c);
+    return c > 0 ? fmtJPY((g.tmS ? sum7(n.S) : g.sales) / c) : '—';
   }
   /** 曜日の列の右の1列。来客数・客単価のときはその数、ほかは点数（売上高はすぐ右の列に出ている） */
   function sumKey() { return M === 'cust' || M === 'unit' ? M : 'qty'; }
@@ -279,7 +282,9 @@
     h.textContent = rangeLabel(r.ctx);
     h.appendChild(E('span', 'av-sub', levelLabel(r.level) + ' ' + r.rows.length + '件'));
     h.appendChild(E('span', 'av-sub av-scr', '・' + md(q.from, q.to) + '（' + r.days + '日）'));   // 画面だけ（紙は年まで入った期間）
-    h.appendChild(E('span', 'av-sub av-paper', '・' + q.from + '〜' + q.to + '（' + r.days + '日）・' + agg + '・曜日の列＝' + NAMES[M] + (modeNote || '')));   // 紙だけ（画面では、すぐ下の切り替えで分かる）
+    h.appendChild(E('span', 'av-sub av-paper', '・' + q.from + '〜' + q.to + '（' + r.days + '日）・' + agg + '・曜日の列＝' + NAMES[M] + (modeNote || '') + window.AbcFill.paper(r)));   // 紙だけ（画面では、すぐ下の切り替えで分かる）
+    var tm = window.AbcFill.label(r), b;
+    if (tm) { b = E('button', 'av-chip av-tm av-scr', tm); b.type = 'button'; b.id = 'avTm'; h.appendChild(b); }   // 押すと、どの日・どの店かの小窓（1226a）
   }
   function banner(r) {
     var T = r.total, U = { qty: '', sales: '円', cust: '人', unit: '円' };
@@ -292,7 +297,7 @@
     return '<div class="av-metrics" role="group" aria-label="曜日の列に出す数">' + btns + '</div><div class="tb-grid">' +
       tile('ロス率', fmtPct(T.lossRate), 'tb-big ' + (rateClass(T.lossRate, 'loss', defThr()) || '')) +
       tile('ロス額', fmtJPY(valByAgg(T.loss)) + '<small>円</small>', '') +
-      tile('値引率', fmtPct(T.discRate), 'av-disc') + tile('廃棄率', fmtPct(T.wasteRate), 'av-waste') + '</div>';
+      tile('値引率', window.AbcFill.noDisc(r) ? '—' : fmtPct(T.discRate), 'av-disc') + tile('廃棄率', fmtPct(T.wasteRate), 'av-waste') + '</div>';
   }
   function paintBanner(r) { var tb = $('totalBanner'); if (tb && tb.style.display !== 'none') tb.innerHTML = banner(r); }
 
@@ -305,8 +310,10 @@
       add(r.total); (r.grouped || []).forEach(function (x) { add(x.agg); }); r.rows.slice(0, 1000).forEach(add);
       if (set.length > 1) set = set.filter(function (w) { return w !== 'load'; });
     }
-    el.textContent = set.map(function (w) { return WHY[w]; }).join('／');
-    el.hidden = !set.length;
+    var t = set.map(function (w) { return WHY[w]; });
+    if ((M === 'cust' || M === 'unit') && r.ctx && r.ctx.tm && !window.AbcFill.all(r.total)) t = [NAMES[M] + 'は、補った日を除いた数です'].concat(t.filter(function (x) { return x !== WHY.tm; }));
+    el.textContent = t.join('／');
+    el.hidden = !t.length;
   }
   function paintCls(r) {
     var b = $('avCls'), h = r.ctx && r.ctx.clsHidden, n = r.ctx && r.ctx.clsNoRank, t = [];
@@ -331,7 +338,7 @@
     }
     drawn.r = r; drawn.agg = state.agg;
     paintCls(r); paintWhy(r);
-    var kinds = {}, want = function (g) { if (!g || g.pbw) return; var n = nodeOf(g, r); if (n.kind) kinds[n.kind] = 1; };
+    var kinds = {}, want = function (g) { if (!g || g.pbw || window.AbcFill.all(g)) return; var n = nodeOf(g, r); if (n.kind) kinds[n.kind] = 1; };
     want(r.total);                       // 合計の来客数・客単価は、いつも出す
     if (M === 'cust' || M === 'unit') {   // まとめた行・分類の行は、選んだときだけ読む
       (r.grouped || []).forEach(function (x) { want(x.agg); });
@@ -444,7 +451,8 @@
     var tb = $('totalBanner');
     if (tb) tb.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-m]'); if (b) set(b.dataset.m, true); });
     document.addEventListener('click', function (e) {
-      var b = e.target.closest && e.target.closest('[data-help],#avCls'); if (!b || !window.PopWin) return;
+      var b = e.target.closest && e.target.closest('[data-help],#avCls,#avTm'); if (!b || !window.PopWin) return;
+      if (b.id === 'avTm') { window.PopWin.open(b, { html: window.AbcFill.html(state.result), label: '補った日', cls: 'av-low', find: function () { return $('avTm'); } }); return; }
       // 一覧に出さない分類・対象外: 中身は元の画面が作った字（名前は元の escapeHtml を通っている）
       if (b.id === 'avCls') window.PopWin.open(b, { html: $('clsRuleNote').innerHTML, label: '一覧の外の分類' });
       else window.PopWin.open(b, { html: helpHtml(b.dataset.help), label: '使い方', cls: b.dataset.help === 'table' ? 'av-top' : '' });
