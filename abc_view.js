@@ -1,6 +1,6 @@
 // POS総合分析 — 単品分析の「見方」（写しで足した部品）: 指標の切り替え（点数・売上高・来客数・客単価）・見出し・お知らせの1行・「?」の小窓
 //   元の画面（item_abc_ui.html の写し）から呼ばれる所は、tools\copy_8080_ui.py の EDITS だけ。順位と A/B/C の決め方（売上高の累積）には触らない
-//   来客数の決まり: 商品の行＝商品のファイルの来客数／合計・まとめた行＝その分類そのものを数えたファイル（店・部門・中分類・クラス）。
+//   来客数の決まり: 商品の行＝商品のファイルの来客数／合計・まとめた行＝その分類そのものを数えたファイル（店・部門・中分類・小分類・クラス）。
 //     🔴 商品や分類の来客数を足し算しない（同じお客さまを重ねて数える）。元の数が無い所は「—」とわけを出す
 //   守り: 外から来た字（店・分類の名前）は textContent で入れる。innerHTML に入れるのは、ここで作った字と数だけ
 (function () {
@@ -11,7 +11,7 @@
   var WHY = {
     multi: '2つ以上の分類を合わせた来客数は出せません（同じお客さまを重ねて数えるため）',
     part: '絞り込んだ分だけの来客数は出せません（同じお客さまを重ねて数えるため）',
-    none: '小分類ごとの来客数は、元の数がありません',
+    none: '小分類ごとの来客数は、まだ届いていません',
     gap: '来客数の元の数が無い日・分類があります',
     big: '範囲か期間が広く、クラスごとの来客数は出せません（店か期間を絞ると出ます）',
     tm: '補った日の来客数は、元の数がありません',
@@ -42,7 +42,7 @@
   }
   function kindOf(depth) {
     if (depth === HIER.levels.length) return 'class';
-    return depth === 0 ? 'store' : depth === 1 ? 'dept' : depth === 2 ? 'cat' : '';
+    return depth === 0 ? 'store' : depth === 1 ? 'dept' : depth === 2 ? 'cat' : depth === 3 ? 'sub' : '';
   }
   function nodeOf(g, r) {
     var f = filterInfo(r.ctx && r.ctx.flt), path, depth;
@@ -128,14 +128,16 @@
   async function collect(r, kind) {
     var q = qOf(r), S = window.PosShim, list = [], stores = scopeStores(r.ctx.scope);
     var one = stores.size === 1 ? Array.from(stores)[0] : '';
-    var depth = kind === 'store' ? 0 : kind === 'dept' ? 1 : kind === 'cat' ? 2 : HIER.levels.length;
+    var depth = kind === 'store' ? 0 : kind === 'dept' ? 1 : kind === 'cat' ? 2 : kind === 'sub' ? 3 : HIER.levels.length;
     var job = { q: q, stores: stores, by: new Map(), days: new Set(), cols: HIER.levels.slice(0, depth).map(function (l) { return l.code; }), alive: function () { return state.result === r; } };
     ((state.manifest && state.manifest.months) || []).forEach(function (m) {
       if (m.ym < q.kFrom.slice(0, 6) || m.ym > q.kTo.slice(0, 6)) return;
       var f = m.files && m.files['cust_' + kind], x;
       if (kind === 'class') stores.forEach(function (st) { x = S.quietNames('tbk_s' + st + '_' + m.ym); if (x) list.push({ names: x, fix: { st: st, ym: m.ym } }); });
+      else if (kind === 'sub') stores.forEach(function (st) { x = S.quietNames('cust_sub_s' + st + '_' + m.ym.slice(0, 4) + '_' + m.ym.slice(4, 6) + '.csv'); if (x) list.push({ names: x, fix: null }); });   // 束づくりが数えた物（1228a）
       else if (typeof f === 'string') { x = S.quietNames(f, one); if (x) list.push({ names: x, fix: null }); }   // 目次に無い物は飛ばす（足りない日は covered で分かる）
     });
+    if (kind === 'sub' && !list.length) return 'none';
     if (S.quietSize(list) > READ_MAX) return 'big';
     await S.quietFetch(list);
     for (var i = 0; i < list.length && job.alive(); i++) {
