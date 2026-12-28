@@ -125,19 +125,27 @@
   }
   // 読むのは、縮めた大きさで 30MB まで（広すぎる範囲・期間では、待たせずにわけを出す）
   var READ_MAX = 30e6;
+  /** クラスは、2店からは全店を月に1本にまとめた物（束づくりが数え終えた月だけある）を先に見る。無い・日が足りないときは、店ごとの束（1228b） */
   async function collect(r, kind) {
-    var q = qOf(r), S = window.PosShim, list = [], stores = scopeStores(r.ctx.scope);
+    if (kind === 'class' && scopeStores(r.ctx.scope).size > 1) {
+      var a = await gather(r, kind, 'cust_cls_all_');
+      if (a !== 'none' && a !== 'gap') return a;
+    }
+    return gather(r, kind, kind === 'sub' ? 'cust_sub_all_' : '');
+  }
+  async function gather(r, kind, all) {
+    var q = qOf(r), S = window.PosShim, list = [], lack = 0, stores = scopeStores(r.ctx.scope);
     var one = stores.size === 1 ? Array.from(stores)[0] : '';
     var depth = kind === 'store' ? 0 : kind === 'dept' ? 1 : kind === 'cat' ? 2 : kind === 'sub' ? 3 : HIER.levels.length;
     var job = { q: q, stores: stores, by: new Map(), days: new Set(), cols: HIER.levels.slice(0, depth).map(function (l) { return l.code; }), alive: function () { return state.result === r; } };
     ((state.manifest && state.manifest.months) || []).forEach(function (m) {
       if (m.ym < q.kFrom.slice(0, 6) || m.ym > q.kTo.slice(0, 6)) return;
       var f = m.files && m.files['cust_' + kind], x;
-      if (kind === 'class') stores.forEach(function (st) { x = S.quietNames('tbk_s' + st + '_' + m.ym); if (x) list.push({ names: x, fix: { st: st, ym: m.ym } }); });
-      else if (kind === 'sub') stores.forEach(function (st) { x = S.quietNames('cust_sub_s' + st + '_' + m.ym.slice(0, 4) + '_' + m.ym.slice(4, 6) + '.csv'); if (x) list.push({ names: x, fix: null }); });   // 束づくりが数えた物（1228a）
+      if (all) { x = S.quietNames(all + m.ym.slice(0, 4) + '_' + m.ym.slice(4, 6) + '.csv'); if (x) list.push({ names: x, fix: null }); else lack++; }
+      else if (kind === 'class') stores.forEach(function (st) { x = S.quietNames('tbk_s' + st + '_' + m.ym); if (x) list.push({ names: x, fix: { st: st, ym: m.ym } }); });
       else if (typeof f === 'string') { x = S.quietNames(f, one); if (x) list.push({ names: x, fix: null }); }   // 目次に無い物は飛ばす（足りない日は covered で分かる）
     });
-    if (kind === 'sub' && !list.length) return 'none';
+    if (all && (!list.length || (lack && kind === 'class'))) return 'none';   // まとめた物が無い
     if (S.quietSize(list) > READ_MAX) return 'big';
     await S.quietFetch(list);
     for (var i = 0; i < list.length && job.alive(); i++) {

@@ -1,7 +1,7 @@
 // POS総合分析 単品分析（段1）— 数の読み口（1つだけ）
 //   前の画面は 8 か所で別々に配信のファイルを読んでいた。ここ1つに寄せる:
 //   ① 窓口から目次（index）をもらう → ② 要る束の名前を決める（画面）→ ③ この端末の控え（IndexedDB・名前＋版）を先に見る
-//   → ④ 足りない物だけを窓口の get でまとめて頼む（1回 40 本・約 4MB まで。more が返れば続けて頼む）
+//   → ④ 足りない物だけを窓口の get でまとめて頼む（1回 8 本・約 4MB まで、同時に 6 回まで。more が返れば続けて頼む）
 //   → ⑤ 縮めた物をほどき、中身の印（sha1 の先頭 12 桁）が目次の版と同じときだけ使う・控える
 //      （違えば控えずに、目次を取り直してもう一度。rclone が束と目次を別々の時に送るため、少しの間ずれることがある）
 // 守り:
@@ -12,7 +12,9 @@
   "use strict";
   const DB_NAME = "pos_abc_cache_v1", DB_STORE = "b";
   const NAME_RE = /^(?:t_[a-z_]{1,40}|days|item_s\d{1,4}_d(?:\d{1,6}|x)_\d{6}|item_all_d(?:\d{1,6}|x)_\d{6}|loss_s\d{1,4}_\d{6}|loss_all_\d{6}|waste_\d{6}|tb_all_\d{6}|tb_s\d{1,4}_\d{6}|tbk_s\d{1,4}_\d{6}|tbi_s\d{1,4}_d(?:\d{1,6}|x)_\d{6}|m_[0-9a-f]{12}_\d{1,3})$/;
-  const MAX_NAMES = 40, MAX_BYTES = 4 * 1024 * 1024, PARALLEL = 3;
+  // 窓口は束を1本ずつ順に開く（1本 約 2 秒・2026-12-28 本番で測った）＝1回に多く頼むほど待つ。小さく分けて同時に頼む
+  // 同時の数は、この画面ぜんたいで 6 回まで（窓口が同時に走れるのは、使う人みんなで約 30 回）
+  const MAX_NAMES = 8, MAX_BYTES = 4 * 1024 * 1024, PARALLEL = 6;
   const INDEX_TTL = 30 * 60 * 1000;   // 開いたままの画面は、30 分たったら次の実行の前に目次を取り直す
   const GIVEUP_INDEX = 30000, GIVEUP_GET = 60000;   // 目次は 30 秒・束（1回 約 4MB まで）は 60 秒で待つのをやめる（固まったままにしない）
   const MEM_MAX = 40e6;               // 字の控え（メモリ）の上限（字数・約 80MB）。超えたら古い物から捨てる（読み分けた行は app.js が別に覚える）
@@ -22,7 +24,7 @@
   let cachedReady = null;
   const mem = new Map();              // 「名前@版」→ 字（このタブの間だけ）
   let memSize = 0;
-  const stats = { index:0, indexPrimed:0, get:0, getNames:0, netBytes:0, idbHits:0, memHits:0, verRetry:0 };
+  const stats = { index:0, indexPrimed:0, get:0, getNames:0, netBytes:0, idbHits:0, memHits:0, verRetry:0, again:0 };
 
   function err(msg, extra){ const e = new Error(msg); e.pos = true; if(extra) Object.assign(e, extra); return e; }   // pos＝この画面が作った字（画面に出してよい）
   function call(action, extra, giveUp){
@@ -162,19 +164,37 @@
     return mem.has(key) || cached.has(key);
   }
 
-  // ── 束を窓口から頼む（1回 40 本・約 4MB まで。並べて最大 3 本） ──
+  // ── 束を窓口から頼む（1回 8 本・約 4MB まで。同時に最大 6 回） ──
   function plan(names){
-    const out = []; let cur = [], bytes = 0;
+    const out = [], per = Math.min(MAX_NAMES, Math.ceil(names.length / PARALLEL)); let cur = [], bytes = 0;
     const sorted = names.slice().sort(function(a, b){ return size(b) - size(a); });
     for(const n of sorted){
       const s = size(n);
-      if(cur.length && (cur.length >= MAX_NAMES || bytes + s > MAX_BYTES)){ out.push(cur); cur = []; bytes = 0; }
+      if(cur.length && (cur.length >= per || bytes + s > MAX_BYTES)){ out.push(cur); cur = []; bytes = 0; }
       cur.push(n); bytes += s;
     }
     if(cur.length) out.push(cur);
     return out;
   }
-  async function getNet(names, onBatch){
+  // 順番待ち: 画面ぜんたいで同時に PARALLEL 回まで。押した人が待っている頼みを、先に取っておく頼み（back）より前に通す
+  let busy = 0; const front = [], rear = [];
+  async function pass(fn, back){
+    if(busy >= PARALLEL) await new Promise(function(go){ (back ? rear : front).push(go); }); else busy++;
+    try{ return await fn(); }
+    finally{ const next = front.shift() || rear.shift(); if(next) next(); else busy--; }   // 空いた席は、次の人へそのまま渡す
+  }
+  // 読むだけの頼みなので、通信の失敗・窓口の混雑（字でない返事）は、少しずらして1回だけ頼み直す
+  async function ask(batch, back){
+    const go = function(){ return call("get", { names:batch }, GIVEUP_GET); };
+    try{ return await pass(go, back); }
+    catch(e){
+      if(!e || e.code !== "NETWORK" || navigator.onLine === false) throw e;
+      stats.again++;
+      await new Promise(function(r){ setTimeout(r, 800 + Math.random() * 1200); });
+      return pass(go, back);
+    }
+  }
+  async function getNet(names, onBatch, back){
     const got = new Map(), missing = [];
     let queue = plan(names);
     while(queue.length){
@@ -184,7 +204,7 @@
         while(qi < queue.length){
           const batch = queue[qi++];
           stats.get++; stats.getNames += batch.length;
-          const r = await call("get", { names:batch }, GIVEUP_GET);
+          const r = await ask(batch, back);
           if(!r || !r.ok) throw fail(r, "数");
           for(const n of batch){
             const v = r.files && r.files[n];
@@ -327,7 +347,7 @@
     try{
       let pending = need, retried = false;
       while(pending.length){
-        const r = await getNet(pending, null);
+        const r = await getNet(pending, null, opt.back === true);
         for(const n of r.missing){ if(missing.indexOf(n) < 0) missing.push(n); settle(n, null); }
         const bad = [], recs = [];
         for(const [n, gz] of r.got){

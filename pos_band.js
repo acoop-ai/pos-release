@@ -535,7 +535,7 @@
           // 店えらびが最初に読む小さな2つ（店の表・月の一覧）も手元の控えへ（次の画面で窓口を待たない）
           var names = [];
           ['store_master_latest.csv', 'manifest.json'].forEach(function (p) { var m = window.PosReader.mirror(p); if (m) names = names.concat(m.names); });
-          if (names.length) return window.PosReader.fetchBytes(names, { keep: false });
+          if (names.length) return window.PosReader.fetchBytes(names, { keep: false, back: true });
         }).catch(function (e) { if (e && e.dev) devClosed(); /* ほかは数を読む画面で取り直す */ });
       }, 0);
     }
