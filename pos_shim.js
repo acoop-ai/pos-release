@@ -68,7 +68,7 @@
     if (!names.length) return Promise.resolve();
     var t0 = performance.now(), b = silent ? null : band(), h = b ? b.progress('数を取り寄せています', names.length) : null;
     stats.prefetchNames += names.length;
-    return window.PosReader.fetchBytes(names, { keep: false, onProgress: function (d) { if (h) h.set(d); } }).then(function () {
+    return window.PosReader.fetchBytes(names, { keep: false, back: !!silent, onProgress: function (d) { if (h) h.set(d); } }).then(function () {
       stats.prefetchMs += Math.round(performance.now() - t0);
       if (h) h.end();
     }, function (e) { if (h) h.end(); throw e; });
@@ -267,7 +267,7 @@
     }
     return out.join('\n') + (text.charAt(n - 1) === '\n' ? '\n' : '');
   }
-  // 元の探す処理から、これから読むファイルと当たった商品コードを受ける。窓口へまとめて頼み（1回 40 本・3 つ並べて）、読み込みに付ける印を返す
+  // 元の探す処理から、これから読むファイルと当たった商品コードを受ける。窓口へまとめて頼み（小さく分けて同時に）、読み込みに付ける印を返す
   function searchFiles(urls, codes) {
     var paths = [];
     (urls || []).forEach(function (u) { var x = exportPath(u); if (x && x.path) paths.push(x.path); });
