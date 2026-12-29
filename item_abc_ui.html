@@ -3,24 +3,24 @@
 <head>
 <meta charset="UTF-8">
 <!-- 1217a: ここから足した物（8080 の元には無い） -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-3VcZ4He0i0AOVLtYpV2lwwn8OS1GgMYAERsF5wg0jv0=' 'sha256-8/yP/VijUQx2Iwc8Jk6unhnqyyOTIZUNX9Gka797Nhg='; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-3VcZ4He0i0AOVLtYpV2lwwn8OS1GgMYAERsF5wg0jv0=' 'sha256-oYoXQG5gwehFxvDgR8tVG9G7NBNwykI4qOemw1faUU8='; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'none'; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="stylesheet" href="mitsubachi.css?v=0.5.1">
-<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-28b">
-<link rel="stylesheet" href="popwin.css?v=pos-web-2026-12-28b">
-<link rel="stylesheet" href="abc_view.css?v=pos-web-2026-12-28b">
-<script src="config.js?v=pos-web-2026-12-28b"></script>
-<script src="boot.js?v=pos-web-2026-12-28b"></script>
-<script src="auth.js?v=pos-web-2026-12-28b"></script>
-<script src="pos_reader.js?v=pos-web-2026-12-28b"></script>
-<script src="pos_shim.js?v=pos-web-2026-12-28b"></script>
-<script src="store_order.js?v=pos-web-2026-12-28b"></script>
-<script src="search-norm.js?v=pos-web-2026-12-28b"></script>
-<script src="search-words.js?v=pos-web-2026-12-28b"></script>
+<link rel="stylesheet" href="pos_band.css?v=pos-web-2026-12-29a">
+<link rel="stylesheet" href="popwin.css?v=pos-web-2026-12-29a">
+<link rel="stylesheet" href="abc_view.css?v=pos-web-2026-12-29a">
+<script src="config.js?v=pos-web-2026-12-29a"></script>
+<script src="boot.js?v=pos-web-2026-12-29a"></script>
+<script src="auth.js?v=pos-web-2026-12-29a"></script>
+<script src="pos_reader.js?v=pos-web-2026-12-29a"></script>
+<script src="pos_shim.js?v=pos-web-2026-12-29a"></script>
+<script src="store_order.js?v=pos-web-2026-12-29a"></script>
+<script src="search-norm.js?v=pos-web-2026-12-29a"></script>
+<script src="search-words.js?v=pos-web-2026-12-29a"></script>
 <script src="mitsubachi.js?v=0.5.1"></script>
-<script src="pos_band.js?v=pos-web-2026-12-28b"></script>
-<script src="popwin.js?v=pos-web-2026-12-28b"></script>
-<script src="abc_fill.js?v=pos-web-2026-12-28b"></script>
-<script src="abc_view.js?v=pos-web-2026-12-28b"></script>
+<script src="pos_band.js?v=pos-web-2026-12-29a"></script>
+<script src="popwin.js?v=pos-web-2026-12-29a"></script>
+<script src="abc_fill.js?v=pos-web-2026-12-29a"></script>
+<script src="abc_view.js?v=pos-web-2026-12-29a"></script>
 <!-- 1217a: ここまで -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>単品分析モード（単品ABC・ロス率分析） — POS分析システム</title>
@@ -2036,20 +2036,22 @@ async function runLossLevel(level, flt, stores, kFrom, kTo){
     // LEGACY_CLS_FALLBACK: 分類が引けない行を黙って捨てない。
     //   item_code を持たない行（loss_ui のロールアップ）は従来どおり静かに除外する（二重計上防止）。
     //   item_code を持つのに引けない＝マスタにも無い商品。「分類不明」に数えて画面に出す。
-    if(codes[0]===""){ if(normCode(r.item_code)){ excl.n++; excl.sales+=Math.abs(parseFloat(r.sales_amt)||0); } return; }
-    if(codes[0]==="999999"){ excl.n++; excl.sales+=Math.abs(parseFloat(r.sales_amt)||0); return; }
+    if(codes[0]===""){ if(normCode(r.item_code)){ excl.n++; excl.sales+=parseFloat(r.sales_amt)||0; } return; }
+    if(codes[0]==="999999"){ excl.n++; excl.sales+=parseFloat(r.sales_amt)||0; return; }
     if(!passFlt(codes)) return;
     for(let i=1;i<_depth;i++){ if(codes[i]==="") return; }
-    for(let i=1;i<_depth;i++){ if(codes[i]==="999999"){ excl.n++; excl.sales+=Math.abs(parseFloat(r.sales_amt)||0); return; } }
+    for(let i=1;i<_depth;i++){ if(codes[i]==="999999"){ excl.n++; excl.sales+=parseFloat(r.sales_amt)||0; return; } }
     days.add(dk);
     const k=keyOf(codes); const g=groups.get(k)||newGroup(k,codes);
     const q=parseFloat(r.sales_qty)||0;
-    const sa=Math.abs(parseFloat(r.sales_amt)||0), da=Math.abs(parseFloat(r.discount_amount)||0), wi=weekdayOf(dk);
+    const sa=parseFloat(r.sales_amt)||0, da=Math.abs(parseFloat(r.discount_amount)||0), wi=weekdayOf(dk);
     g.sales += sa; g.qty += q; g.disc += da;
     g.wd[wi] += q; g.wdSales[wi] += sa; g.wdDisc[wi] += da;
     if(r.tm) window.AbcFill.mark(g, wi, sa, da);   // 1226a
   };
-  if(kFrom >= lossFastFrom()){
+  if(await window.AbcView.lossRows(stores, kFrom, kTo, foldSales)){
+    // 1229a: 期間の月だけを読んだ
+  } else if(kFrom >= lossFastFrom()){
     // 直近期間＝全店CSV（30日カットオフ内・1ファイルで高速）
     await ensureLossLoaded();
     for(const r of state.lossAll) foldSales(r);
@@ -2200,7 +2202,7 @@ async function runItemLevel(stores, flt, kFrom, kTo){
     const cn=canonItem(code);
     const x=get(cn,nameFor(r.store_code,cn,r.item_name),hierCodesOf(r)); const qy=parseFloat(r.sales_qty)||0;
     if(!r.tm && bnIsBlank(r.item_name, x.name, cn)) bnAdd(blankItems, cn, r.store_code, Math.abs(parseFloat(r.sales_amt)||0));   // BLANK_NAME_NOTICE_V1
-    const sa=Math.abs(parseFloat(r.sales_amt)||0), da=Math.abs(parseFloat(r.discount_amount)||0), wi=weekdayOf(dk);
+    const sa=parseFloat(r.sales_amt)||0, da=Math.abs(parseFloat(r.discount_amount)||0), wi=weekdayOf(dk);
     x.sales += sa;
     x.qty   += qy;
     x.disc  += da;

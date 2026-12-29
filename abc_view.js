@@ -5,7 +5,7 @@
 //   守り: 外から来た字（店・分類の名前）は textContent で入れる。innerHTML に入れるのは、ここで作った字と数だけ
 (function () {
   'use strict';
-  /* global state, HIER, fmtQ, fmtJPY, fmtPct, valByAgg, rateClass, defThr, rangeLabel, levelLabel, scopeStores, weekdayOf, hierDepthOfLevel, renderResult, normCode, WD_ORDER, syncMainHeight, hierReadFilters, runAnalysis, parseCsv, _bust, showWdOverlay, hideWdOverlay, _wdCurKey:writable */
+  /* global EXPORT_BASE, _bust, state, HIER, fmtQ, fmtJPY, fmtPct, valByAgg, rateClass, defThr, rangeLabel, levelLabel, scopeStores, weekdayOf, hierDepthOfLevel, renderResult, normCode, WD_ORDER, syncMainHeight, hierReadFilters, runAnalysis, parseCsv, _bust, showWdOverlay, hideWdOverlay, _wdCurKey:writable */
   var KEY = 'pos_abc_metric_v1', ORDER = ['qty', 'sales', 'cust', 'unit'];
   var NAMES = { qty: '点数', sales: '売上高', cust: '来客数', unit: '客単価' };
   var WHY = {
@@ -201,7 +201,7 @@
 
   // ── 商品のファイル（時間ごとの行）を、1日1行にまとめて読む・同じ部門の間は読み直さない（1225a）──
   //   元の数え方（runItemLevel）は時間を使わない。同じ日・店・商品・名前・分類の行を先に足しておくと、行が 1/4 ほどになり、数は同じ
-  //   足し方は元の数え方に合わせる: 点数・来客数＝そのまま／売上・値引き・値引き点数・値引き客＝絶対値。形が違う行・ファイルは、元の読み方のまま渡す
+  //   足し方は元の数え方に合わせる: 点数・売上・来客数＝そのまま（返品はマイナス・1229a）／値引き・値引き点数・値引き客＝絶対値。形が違う行・ファイルは、元の読み方のまま渡す
   var ROWS = new Map(), ROWS_MAX = 300000, NUMS = 'sales_qty,sales_amt,discount_amount,cust_cnt,discount_qty,discount_cust';
   function byDay(text) {
     var nl = text.indexOf('\n'); if (nl < 0) return null;
@@ -228,7 +228,7 @@
         map.set(id, x); out.push(x);
       }
       x.sales_qty += parseFloat(text.slice(p[0] + 1, p[1])) || 0;
-      x.sales_amt += Math.abs(parseFloat(text.slice(p[1] + 1, p[2])) || 0);
+      x.sales_amt += parseFloat(text.slice(p[1] + 1, p[2])) || 0;
       x.discount_amount += Math.abs(parseFloat(text.slice(p[2] + 1, p[3])) || 0);
       if (p[4] === p[3] + 1) x.cust_cnt = ''; else if (x.cust_cnt !== '') x.cust_cnt += +text.slice(p[3] + 1, p[4]) || 0;   // 来客数の無い行が1つでもあれば「無い」のまま
       x.discount_qty += Math.abs(parseFloat(text.slice(p[4] + 1, p[5])) || 0);
@@ -248,6 +248,35 @@
     ROWS.forEach(function (b) { sum += b.length; });
     while (sum > ROWS_MAX && ROWS.size) { var k = ROWS.keys().next().value; sum -= ROWS.get(k).length; ROWS.delete(k); }
     return a;
+  }
+
+  // ── 部門〜クラスの売上の行（1229a）: 期間の月のファイルだけを読んで、1行ずつ渡す。読めたら true・その月の物が無ければ false（元の読み方へ）──
+  //   合わせて 60 万行（全店の1か月と、店いくつか）までは控える＝見る単位・分類を替えたり、範囲を行き来したりしたときに読み直さない
+  var LOSS = new Map(), LOSS_KEEP = 600000, LCOL = ['date_key', 'store_code', 'cls2_code', 'cls3_code', 'cls4_code', 'cls5_code', 'sales_qty', 'sales_amt', 'discount_amount'];
+  async function lossRows(stores, kFrom, kTo, each) {
+    var S = window.PosShim, list = Array.from(stores), paths = HIER.isNew ? S.lossPaths(list, kFrom, kTo) : null;
+    if (!paths) return false;
+    var key = kFrom + '|' + kTo + '|' + list.slice().sort().join() + '|' + paths.join(), keep = [], sum = 0, i;
+    if (LOSS.has(key)) { keep = LOSS.get(key); LOSS.delete(key); LOSS.set(key, keep); keep.forEach(each); return true; }
+    await S.ahead(paths);   // まとめて窓口に頼む（1本ずつ待たない）
+    for (i = 0; i < paths.length; i++) {
+      var r = await fetch(_bust(EXPORT_BASE + '/' + paths[i]), { cache: 'no-cache' });
+      if (!r.ok) throw new Error('売上のファイルを読めませんでした（' + paths[i] + '）');
+      var t = await r.text(), n = t.length, p = t.indexOf('\n');
+      if (t.slice(0, p < 0 ? n : p).replace(/\r$/, '') !== LCOL.join()) throw new Error('売上のファイルの形が違います（' + paths[i] + '）');
+      while (p >= 0 && p + 1 < n) {
+        var a = p + 1, e = t.indexOf('\n', a); p = e;
+        var dk = t.slice(a, a + 8); if (dk < kFrom || dk > kTo) continue;
+        var v = t.slice(a, e < 0 ? n : e).split(','); if (!stores.has(v[1])) continue;
+        var x = { date_key: dk, store_code: v[1], cls2_code: v[2], cls3_code: v[3], cls4_code: v[4], cls5_code: v[5], sales_qty: +v[6] || 0, sales_amt: +v[7] || 0, discount_amount: +v[8] || 0 };
+        each(x);
+        if (keep && keep.push(x) > LOSS_KEEP) keep = null;
+      }
+    }
+    if (keep) LOSS.set(key, keep);
+    LOSS.forEach(function (b) { sum += b.length; });
+    while (sum > LOSS_KEEP) { var k = LOSS.keys().next().value; sum -= LOSS.get(k).length; LOSS.delete(k); }   // 使った順に、古い物から捨てる
+    return true;
   }
 
   // ── 表の字 ──
@@ -486,7 +515,7 @@
   window.AbcView = {
     run: function (from, to, kFrom, kTo) { lastRun = cond(); lastRun.kFrom = kFrom; lastRun.kTo = kTo; needRun(false); },
     cond: function () { return lastRun || cond(); },   // 実行したときの条件（読んでいる間に替えても、結果の見出しに混ざらない）
-    changed: changed, ran: ran, keep: keep, itemRows: itemRows, byDay: byDay,
+    changed: changed, ran: ran, keep: keep, itemRows: itemRows, byDay: byDay, lossRows: lossRows,
     title: title, banner: banner, cell: cell, after: after, set: set,
     sum: function (g) { return total(g, sumKey()); },
     sumLabel: function () { return NAMES[sumKey()]; },

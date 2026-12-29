@@ -49,6 +49,28 @@
     return path;
   }
 
+  // 束の名前がそのまま元の場所になる物（部門〜クラスの売上・1229a）と、写しの元の場所
+  var BUNDLE = /^(loss_(?:all|s\d{1,4})_\d{6})\.csv$/;
+  function lookup(path) {
+    var b = BUNDLE.exec(path);
+    if (b) return window.PosReader.size(b[1]) > 0 ? { names: [b[1]] } : null;
+    return window.PosReader.mirror(keyFor(path));
+  }
+  // 部門〜クラスの売上は、期間の月だけを読む（1229a）。元の画面は、店ごとの 13 か月のファイル（全店で 53 本・59MB）を読む
+  //   店×月（12 本まで）か、月に1本の全店。行は店ごとのファイルと同じ（束づくりが同じ元から切り、合計が合わなければ止まる）。分類の無い集計の行だけが無い（画面も数えない）
+  //   期間の月の全店の物が1つでも無ければ null（元の画面のファイルを読む）
+  function lossPaths(stores, from, to) {
+    var size = window.PosReader.size, y = +from.slice(0, 4), m = +from.slice(4, 6), end = to.slice(0, 6), all = [], each = [], a = 0, e = 0;
+    for (;;) {
+      var ym = y + pad2(m); if (ym > end) break;
+      var s = size('loss_all_' + ym); if (!s) return null;
+      all.push('loss_all_' + ym + '.csv'); a += s;
+      stores.forEach(function (st) { var n = size('loss_s' + st + '_' + ym); if (n) { each.push('loss_s' + st + '_' + ym + '.csv'); e += n; } });
+      if (++m > 12) { m = 1; y++; }
+    }
+    return each.length <= 12 && e < a ? each : all;
+  }
+
   // ── 先に取る（元の画面が続けて読む物を、まとめて窓口に頼む＝1本ずつ頼んで待たない）──
   var planned = {};
   function once(key, fn) {
@@ -58,7 +80,7 @@
   function namesOf(paths) {
     var out = [], seen = {};
     paths.forEach(function (p) {
-      var m = window.PosReader.mirror(keyFor(p));
+      var m = lookup(p);
       if (m) m.names.forEach(function (n) { if (!seen[n]) { seen[n] = 1; out.push(n); } });
     });
     return out;
@@ -125,7 +147,7 @@
 
   // ── 単品ABC: 選んでいる物の数を、「実行」を押す前に裏で取る（押したときに窓口を待たない）──
   //   元の画面が「実行」で読むファイルを、元と同じ決め方で選ぶ（元の関数 scopeStores と manifest.json だけを読む）
-  //   商品レベル＝店×部門×月の items/…・ほかのレベル＝直近 28 日なら全店の loss_ui、前を含むなら店ごとの loss_ui
+  //   商品レベル＝店×部門×月の items/…・ほかのレベル＝期間の月の売上（lossPaths）。無ければ、直近 28 日は全店の loss_ui、前を含むなら店ごとの loss_ui
   //   黙って取る（人は待っていないのでミツバチを出さない）。1回 30MB（縮めた大きさ）まで
   var WASTE_ALL = 'v_daily_waste_item_latest.csv', WARM_MAX = 30e6, warmT = 0, warmKey = '';
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
@@ -144,7 +166,8 @@
         if (!m || !(m.ym >= yf && m.ym <= yt) || !m.files || !m.files.items) return;
         stores.forEach(function (st) { var f = m.files.items[st + '|' + dept]; if (typeof f === 'string') paths.push(f); });
       });
-    } else {
+    } else if ((paths = lossPaths(stores, from, to)) === null) {
+      paths = [];
       var t = new Date(); t.setDate(t.getDate() - 28);
       if (from >= '' + t.getFullYear() + pad2(t.getMonth() + 1) + pad2(t.getDate())) paths.push('v_daily_loss_ui_latest.csv');
       else stores.forEach(function (st) { paths.push('v_daily_loss_ui_store_' + st + '_latest.csv'); });
@@ -159,7 +182,7 @@
       readJson('manifest.json').then(function (mf) {
         var paths = [], bytes = 0;
         abcTargets(mf).forEach(function (p) {
-          var m = window.PosReader.mirror(p); if (!m) return;
+          var m = lookup(p); if (!m) return;
           var s = m.names.reduce(function (a, n) { return a + window.PosReader.size(n); }, 0);
           if (bytes + s <= WARM_MAX) { paths.push(p); bytes += s; }
         });
@@ -189,7 +212,7 @@
       if (!window.PosReader.hasMirror()) { var e = new Error('数がまだ届いていません。'); e.pos = true; e.nodata = true; throw e; }
       return plan(path);
     }).then(function () {
-      var m = window.PosReader.mirror(keyFor(path));
+      var m = lookup(path);
       if (!m) { stats.notFound++; return resp('not found', 404, path); }
       if (method === 'HEAD') return resp(null, 200, path);
       return window.PosReader.fetchBytes(m.names).then(function (r) {
@@ -298,5 +321,5 @@
       return new Blob(names.map(function (n) { return r.bytes.get(n); })).text();
     });
   }
-  window.PosShim = { ready: function () { readyRes(); }, stats: stats, store: STORE, page: PAGE, searchFiles: searchFiles, keepRows: keepRows, quietNames: quietNames, quietSize: quietSize, quietFetch: quietFetch, quietText: quietText };
+  window.PosShim = { ready: function () { readyRes(); }, stats: stats, store: STORE, page: PAGE, searchFiles: searchFiles, keepRows: keepRows, quietNames: quietNames, quietSize: quietSize, quietFetch: quietFetch, quietText: quietText, lossPaths: lossPaths, ahead: function (paths) { return prefetch(paths).catch(function () { /* 読むときに1本ずつ取る */ }); } };
 })();
